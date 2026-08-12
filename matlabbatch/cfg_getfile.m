@@ -625,6 +625,10 @@ waitfor(dne);
 drawnow;
 if ishandle(sel)
     t  = get(sel,'String');
+    % R2025a compatibility fix that allegedly breaks for other versions
+    if ~iscell(t) && strcmp(version('-release'),'2025a')
+        t = cellstr(t);
+    end
     if isempty(t)
         t = {''};
     elseif any(strcmp({sfilt.tfilt.typ},'dir'))

@@ -189,11 +189,11 @@ na   = ga;                                % number of a (action)
  
 % number of iterations
 %--------------------------------------------------------------------------
-try, nE = M(1).E.nE; catch, nE = 16; end
-try, nM = M(1).E.nM; catch, nM = 8;  end
-try, dt = M(1).E.dt; catch, dt = 1;  end
- 
- 
+try nE = M(1).E.nE; catch, nE = 16; end
+try nM = M(1).E.nM; catch, nM = 8;  end
+try dt = M(1).E.dt; catch, dt = 1;  end
+try dd = M(1).E.dd; catch, dd = 0;  end
+
 % initialise regularisation parameters
 %--------------------------------------------------------------------------
 te = 4;                                   % log integration time for E-Step
@@ -386,9 +386,7 @@ if ~np && ~nh, nE = 1; end
 
 % test for time-invariant causes
 %--------------------------------------------------------------------------
-if nE == 1 && nl == 2 && nY > 4 && ~any(std(U,1,2)) && d == 1
-    dd = 4/nY;
-else
+if nE ~= 1 || nl ~= 2 || any(std(U,1,2)) || d ~= 1
     dd = false;
 end
  
