@@ -5,6 +5,13 @@ classdef test_spm_dcm_peb_review < matlab.unittest.TestCase
 
 % Copyright (C) 2018-2022 Wellcome Centre for Human Neuroimaging
 
+methods (TestClassSetup)
+    function setupSPM(testCase)
+        % Initialize SPM
+        spm('defaults','fmri');
+        spm_get_defaults('cmdline',true);
+    end
+end % methods (TestClassSetup)
 
 methods (Test)
 

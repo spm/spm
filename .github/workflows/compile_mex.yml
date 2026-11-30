@@ -18,28 +18,31 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # On Linux, the OS version should be as old as possible for mex compatibility.
-          - os: ubuntu-22.04
+          # On Linux the glibc floor of a MEX file is set by the build host, and every
+          # available runner is too new: even ubuntu-22.04 (glibc 2.35) yields MEX
+          # files needing GLIBC_2.29, which excludes RHEL 8 (glibc 2.28), a platform
+          # MATLAB supports. The compile therefore runs inside a manylinux2014
+          # container (CentOS 7, glibc 2.17), which makes the runner image irrelevant
+          # to the result. MATLAB is installed on the runner and bind-mounted in.
+          - os: ubuntu-latest
             os_name: Linux
             mex_ext: mexa64
-            matlab_release: R2020a
-            matlab_legacy: true
-          # On Mac and Windows, only the Matlab version matters for mex compatibility, so the OS can be the latest.  
+            matlab_release: R2020b
+            container: quay.io/pypa/manylinux2014_x86_64
+          # On Mac and Windows the Matlab version drives mex compatibility, but macos-latest
+          # is avoided because its Xcode 26 linker cannot link C++ MEX files for R2023b.
           - os: macos-15-intel
             os_name: macOS_Intel
             mex_ext: mexmaci64
-            matlab_release: R2020a
-            matlab_legacy: true
-          - os: macos-latest
+            matlab_release: R2020b
+          - os: macos-15
             os_name: macOS_Apple_Silicon
             mex_ext: mexmaca64
             matlab_release: R2023b
-            matlab_legacy: false
           - os: windows-latest
             os_name: Windows
             mex_ext: mexw64
             matlab_release: R2022a
-            matlab_legacy: true
 
     steps:
     
@@ -51,18 +54,12 @@ jobs:
         run: |
           echo "MW_MINGW64_LOC=C:\mingw64" >> $env:GITHUB_ENV
     
-      - name: Set up MATLAB (legacy)
-        if: ${{ matrix.matlab_legacy }}
-        uses: matlab-actions/setup-matlab@v1
-        with:
-          release: ${{ matrix.matlab_release }}
       - name: Set up MATLAB
-        if: ${{ !matrix.matlab_legacy }}
-        uses: matlab-actions/setup-matlab@v2
+        uses: matlab-actions/setup-matlab@f9e43010f1ae678f7cfa0542fe2a4f60f7d1ad8d # v3.1.0
         with:
           release: ${{ matrix.matlab_release }}
       - name: Checkout SPM
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Delete old MEX files on Ubuntu and Mac
         if: matrix.os != 'windows-latest'
@@ -73,6 +70,7 @@ jobs:
         run: Get-ChildItem -Path .\ -Recurse -Include *.mex* | Remove-Item -Force
 
       - name: Compile MEX files
+        if: ${{ !matrix.container }}
         run: |
           make -C src distclean
           make -C src
@@ -81,8 +79,49 @@ jobs:
           # make -C src external
           # make -C src external-install
 
+      - name: Compile MEX files in ${{ matrix.container }}
+        if: ${{ matrix.container }}
+        run: |
+          # `matlab -e` prints the launcher environment without starting MATLAB.
+          MATLAB_ROOT="$(matlab -e 2>/dev/null | sed -n 's/^MATLAB=//p')"
+          [ -n "$MATLAB_ROOT" ] || MATLAB_ROOT="$(dirname "$(dirname "$(readlink -f "$(command -v mex)")")")"
+          echo "MATLAB root: $MATLAB_ROOT"
+          # Both trees are mounted at their host paths so nothing needs relocating.
+          docker run --rm \
+            -v "$MATLAB_ROOT":"$MATLAB_ROOT":ro \
+            -v "$PWD":"$PWD" -w "$PWD" \
+            -e MATLAB_ROOT="$MATLAB_ROOT" \
+            ${{ matrix.container }} bash -euo pipefail -c '
+              export PATH="$MATLAB_ROOT/bin:$PATH"
+              gcc --version | head -n 1
+              make -C src distclean
+              make -C src
+              make -C src install
+            '
+          sudo chown -R "$(id -u):$(id -g)" .
+
+      - name: Check the glibc floor
+        if: ${{ matrix.container }}
+        run: |
+          # Nothing built inside the container can need more than its own glibc and
+          # libstdc++, so a higher floor means the container was bypassed.
+          versions=$(find . -name '*.${{ matrix.mex_ext }}' -not -path './external/*' \
+                       -exec objdump -T {} \; | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -uV || true)
+          glibc=$(echo "$versions" | grep '^GLIBC_' | tail -n 1 || true)
+          glibcxx=$(echo "$versions" | grep '^GLIBCXX_' | tail -n 1 || true)
+          echo "**Linux MEX floor:** \`${glibc:-none}\`, libstdc++ \`${glibcxx:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+          check() {
+            [ -z "$1" ] && return 0
+            if [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" != "$2" ]; then
+              echo "::error::MEX files require $1, above the $2 floor of ${{ matrix.container }}"
+              exit 1
+            fi
+          }
+          check "$glibc" GLIBC_2.17
+          check "$glibcxx" GLIBCXX_3.4.19
+
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spm-mex-${{ matrix.os_name }}
           path: ./**/*.${{ matrix.mex_ext }}
@@ -93,13 +132,13 @@ jobs:
     needs: compile_mex
     steps:
       - name: Download all MEX artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: spm-mex-*
           merge-multiple: true
 
       - name: Upload all mex files as Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spm-mex-all
           path: .

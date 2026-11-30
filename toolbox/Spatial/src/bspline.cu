@@ -1,6 +1,6 @@
 /*
  * John Ashburner
- * Copyright (C) 2023 Wellcome Centre for Human Neuroimaging
+ * Copyright (C) 2023 Department of Imaging Neuroscience, UCL
  */
 
 #include "cuheader.h"
@@ -247,3 +247,4 @@ __device__ SSIZE_t hweights(const USIZE_t d, float x, /*@OUT@*/float w[])
     }
     return i;
 }
+

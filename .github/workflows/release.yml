@@ -1,4 +1,12 @@
 name: Release SPM (code and MATLAB Standalone)
+
+# No pull request exercises this workflow, so action-gh-release is excluded
+# from Dependabot. Check it before a release.
+#
+# The container images are built by spm/spm-docker, which checks for new
+# releases on its own. It reads the MATLAB release from the file name of the
+# Runtime installer in the Linux standalone.
+
 on:
   workflow_dispatch:
   push:
@@ -15,10 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # This actions compiles by default with the newest available matlab version
+        # "latest" is the default release build, compiled with the MATLAB release in matlab_release below
         version: ["latest"] # ["R2021a", "R2021b", "R2022a", "R2022b", "R2023a", "R2023b", "R2024a", "R2024b"]
         os: ["ubuntu-latest", "macos-15-intel", "macos-latest", "windows-latest"] # macos-15-intel has Intel architecture, macos-latest has Apple Silicon
-        include: # These includes are just giving the OSs additional names
+        include: # OS names, and the MATLAB release of the default build
           - os: ubuntu-latest
             os_name: Linux
           - os: macos-15-intel
@@ -27,6 +35,14 @@ jobs:
             os_name: macOS_Apple_Silicon
           - os: windows-latest
             os_name: Windows
+          # MATLAB is pinned so that a new MATLAB release cannot change a build unannounced.
+          # Keep in step with install_test_standalone.yml and test_container.yml.
+          - version: latest
+            matlab_release: R2026a
+          # MATLAB has no Intel Mac version from R2026a on
+          - os: macos-15-intel
+            version: latest
+            matlab_release: R2025b
         exclude: # To exclude not working versions in case all Matlab targets are compiled
           - os: windows-latest
             version: "R2021a" # Compiler not available
@@ -44,7 +60,7 @@ jobs:
             version: "R2023a" # Apple Silicon version not available
 
     steps:
-      # A pre-release does not trigger the container build and it publishes the release with the pre-release flag
+      # A pre-release publishes the release with the pre-release flag, and its container images do not become "latest"
       # If the release has the pattern YY.MM.X, where X starts with a letter, then we assume it is a pre-release
       # E.g. 25.01.rc1 is a pre-release, 25.01 and 25.01.1 are not
       - name: Detect Pre-release
@@ -60,15 +76,15 @@ jobs:
 
       - name: Set up MATLAB
         id: setup_matlab
-        uses: matlab-actions/setup-matlab@v2
+        uses: matlab-actions/setup-matlab@f9e43010f1ae678f7cfa0542fe2a4f60f7d1ad8d # v3.1.0
         with:
-          release: ${{matrix.version}}
+          release: ${{ matrix.matlab_release || matrix.version }}
           products: |
             MATLAB_Compiler
             Signal_Processing_Toolbox
 
       - name: Extract MATLAB version to file
-        uses: matlab-actions/run-command@v2
+        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5 # v3.3.0
         with:
           command: |
             fileID = fopen('matlab_release.txt', 'w')
@@ -85,11 +101,14 @@ jobs:
           echo "MATLAB_VERSION=$matlab_release" >> $GITHUB_ENV
 
       - name: Checkout SPM
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The packaging script lives in .github, which is deleted here
       - name: Delete hidden files and folders
         shell: bash
-        run: rm -rf .[^.]*
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then cp .github/scripts/package_macos_app.sh "$RUNNER_TEMP/"; fi
+          rm -rf .[^.]*
 
       - name: Set Version and date in Contents.m
         shell: bash
@@ -111,6 +130,14 @@ jobs:
           echo "version_line=$version_line"
           sed "2s/.*/$version_line/" Contents.m > tmp && mv tmp Contents.m
 
+      # Zipped before the standalone build, because spm_make_standalone deletes
+      # FieldTrip's compat and external/signal folders and adds generated files.
+      - name: Create SPM ZIP for regular release (not standalone)
+        if: runner.os == 'Linux' && matrix.version == 'latest'
+        run: |
+          cd ..
+          zip -r spm_${{ env.BUILD_TAG }}.zip spm
+
       # 1) Add SPM with subfolders to the path 2) Run spm_make_standalone in matlab 3) Create runtime_installer
       # FieldTrip ships compatibility shims for old MATLAB releases (datetime,
       # contains, isfile, ...) which shadow modern built-ins. genpath puts all
@@ -118,7 +145,7 @@ jobs:
       # and mcc can bundle the shims into the standalone. Remove them again
       # before either runs.
       - name: Build MATLAB standalone
-        uses: matlab-actions/run-command@v2
+        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5 # v3.3.0
         with:
           command: |
             addpath(genpath('.'));
@@ -137,100 +164,14 @@ jobs:
 
       - name: Upload Raw Compilation Artifact
         if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: raw_compilation_${{ matrix.os_name }}
           path: raw_compilation_debug/
 
       - name: Package as App on Mac
         if: runner.os == 'macOS'
-        run: |
-          set -x  # Enable debug logging
-
-          # Debug: Show input artifacts
-          echo "Listing structure of ../standalone:"
-          ls -R ../standalone
-          # 1. Prepare Release Folder with Versioned Subfolder
-          APP_FOLDER_NAME="SPM-${{ env.BUILD_TAG }}"
-          mkdir -p "release_package/SPM_MacOS_Release/$APP_FOLDER_NAME"
-          ROOT_DIR="release_package/SPM_MacOS_Release"
-          APP_DIR="$ROOT_DIR/$APP_FOLDER_NAME"
-
-          # 2. Locate and Move SPM App
-          SPM_APP=$(find ../standalone -maxdepth 1 -name "*.app" | head -n 1)
-
-          if [ -n "$SPM_APP" ]; then
-             echo "Found SPM App: $SPM_APP"
-             mv "$SPM_APP" "$APP_DIR/SPM.app"
-          else
-             echo "Error: Could not find .app bundle in ../standalone"
-             exit 1
-          fi
-
-          # 3. Locate and Copy MCR Installer
-          INSTALLER_SOURCE=$(find ../runtime_installer -name "Runtime*" | head -n 1)
-          if [ -n "$INSTALLER_SOURCE" ]; then
-             echo "Found installer: $INSTALLER_SOURCE"
-             cp -R -v "$INSTALLER_SOURCE" "$APP_DIR/Runtime_Installer.app"
-          else
-             echo "Warning: No MCR Installer found."
-          fi
-
-          # 4. Icon Replacement (macOS only)
-          # Always download from Organization
-          echo "Downloading logo from 'spm' organization..."
-          curl -L -o "spm_org_logo.png" "https://github.com/spm.png"
-
-          if [ -s "spm_org_logo.png" ]; then
-             echo "Downloaded organization logo successfully."
-             ICON_SRC="spm_org_logo.png"
-          else
-             echo "Warning: Failed to download logo."
-             ICON_SRC=""
-          fi
-
-          if [ -f "$ICON_SRC" ]; then
-             echo "Generating ICNS from $ICON_SRC..."
-             mkdir spm.iconset
-             # Create various sizes (sips is standard on macOS)
-             sips -z 16 16     "$ICON_SRC" --out spm.iconset/icon_16x16.png
-             sips -z 32 32     "$ICON_SRC" --out spm.iconset/icon_16x16@2x.png
-             sips -z 32 32     "$ICON_SRC" --out spm.iconset/icon_32x32.png
-             sips -z 64 64     "$ICON_SRC" --out spm.iconset/icon_32x32@2x.png
-             sips -z 128 128   "$ICON_SRC" --out spm.iconset/icon_128x128.png
-             sips -z 256 256   "$ICON_SRC" --out spm.iconset/icon_128x128@2x.png
-             sips -z 512 512   "$ICON_SRC" --out spm.iconset/icon_512x512.png
-             # Create icns
-             iconutil -c icns spm.iconset -o AppIcon.icns
-             
-             # Locate Info.plist to find current icon name
-             PLIST="$APP_DIR/SPM.app/Contents/Info.plist"
-             # Defaults usually 'membrane.icns' or similar. We will just overwrite and update plist.
-             cp AppIcon.icns "$APP_DIR/SPM.app/Contents/Resources/spm_icon.icns"
-             
-             # Update Info.plist to point to new icon
-             # Using plutil to replace CFBundleIconFile
-             plutil -replace CFBundleIconFile -string "spm_icon.icns" "$PLIST"
-             echo "Icon updated successfully."
-          else
-             echo "Warning: No icon source found."
-          fi
-
-          # 5. Copy Instructions
-          if [ -f "config/README_macOS_standalone.txt" ]; then
-             cp "config/README_macOS_standalone.txt" "$ROOT_DIR/README_macOS_standalone.txt"
-          else
-             echo "Warning: config/README_macOS_standalone.txt not found."
-             echo "Please run: sudo xattr -cr ." > "$ROOT_DIR/README_macOS_standalone.txt"
-          fi
-
-          # 6. Ensure Binaries are Executable (just in case)
-          chmod +x "$APP_DIR/SPM.app/Contents/MacOS/"* || true
-
-          # 7. Zip Release
-          echo "Zipping release..."
-          cd "release_package"
-          zip -r -y "$GITHUB_WORKSPACE/../spm_standalone_${{ env.BUILD_TAG }}_${{ matrix.os_name }}.zip" ./*
+        run: bash "$RUNNER_TEMP/package_macos_app.sh" "${{ env.BUILD_TAG }}" "$GITHUB_WORKSPACE/../spm_standalone_${{ env.BUILD_TAG }}_${{ matrix.os_name }}.zip"
 
       - name: Install zip on Windows
         if: runner.os == 'Windows'
@@ -250,7 +191,7 @@ jobs:
           fi
 
       - name: Release standalone
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           tag_name: ${{ env.BUILD_TAG }} # Required for dispatch events (refs/heads/main -> dev)
           prerelease: ${{ env.PRERELEASE }}
@@ -262,49 +203,19 @@ jobs:
 
       - name: Upload Artifact (Dev/Test)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spm_standalone_${{ env.BUILD_TAG }}_${{ matrix.os_name }}_${{ matrix.version }}
           # Path must be within workspace, ../ is not allowed
           path: spm_standalone*.zip
 
-      # The next steps are only performed once for OS=Linux and MATLAB version=latest
-      # Release SPM (not standalone)
-      - name: Create SPM ZIP for regular release (not standalone)
-        if: runner.os == 'Linux' && matrix.version == 'latest'
-        run: |
-          cd ..
-          zip -r spm_${{ env.BUILD_TAG }}.zip spm
-
+      # Release SPM (not standalone), once, from the Linux build with MATLAB version=latest
       - name: Release SPM
         if: runner.os == 'Linux' && matrix.version == 'latest' && github.event_name != 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           prerelease: ${{ env.PRERELEASE }}
           files: ../spm_${{ env.BUILD_TAG }}.zip
-
-      # Trigger Container Build in spm-docker
-      - name: Parse tag into SPM_RELEASE and SPM_REVISION
-        if: runner.os == 'Linux' && matrix.version == 'latest' && github.event_name != 'workflow_dispatch'
-        run: |
-          tag="${{ env.BUILD_TAG }}"
-          echo "SPM_RELEASE=${tag:0:5}" >> $GITHUB_ENV
-          echo "SPM_REVISION=${tag:6}" >> $GITHUB_ENV
-
-      - name: Trigger workflow in spm-docker
-        if: env.PRERELEASE == 'false' && runner.os == 'Linux' && matrix.version == 'latest' && github.event_name != 'workflow_dispatch'
-        uses: peter-evans/repository-dispatch@v3
-        with:
-          token: ${{ secrets.PAT_TOKEN_SPM_DOCKER }}
-          repository: spm/spm-docker
-          event-type: trigger-container-build
-          client-payload: |-
-            {
-              "matlab_version": "${{ env.MATLAB_VERSION }}",
-              "agree_to_matlab_runtime_license": "yes",
-              "spm_release": "${{ env.SPM_RELEASE }}",
-              "spm_revision": "${{ env.SPM_REVISION }}"
-            }
 
   test_release_standalone:
     name: Test Released Standalone

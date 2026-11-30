@@ -1,6 +1,6 @@
 /*
  * John Ashburner
- * Copyright (C) 2023 Wellcome Centre for Human Neuroimaging
+ * Copyright (C) 2023 Department of Imaging Neuroscience, UCL
  */
 
 #define CUDA
@@ -183,3 +183,4 @@ __global__ void TVdenoise2d_fast(float *y, const float *x)
 
     TVdenoise2d_fast_dev(i, j, y, x, d, lambda);
 }
+

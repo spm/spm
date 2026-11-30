@@ -1,6 +1,6 @@
 /*
  * John Ashburner
- * Copyright (C) 2023 Wellcome Centre for Human Neuroimaging
+ * Copyright (C) 2023 Department of Imaging Neuroscience, UCL
  */
 
 /* Cholesky decomposition
@@ -62,3 +62,4 @@ __device__ void chollsf(USIZE_t n, const float a[], const float p[],
         x[i] = t/p[i];
     }
 }
+

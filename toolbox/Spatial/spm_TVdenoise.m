@@ -40,13 +40,13 @@ if isa(x,'gpuArray')
     %funchan = 'TVdenoise3d_fast';
     funchan = 'TVdenoise3d';
     kernel  = parallel.gpu.CUDAKernel(ptxfile, cproto, funchan);
-    kernel  = threadblocks(kernel,ceil((d(1:3)-2)/2));
+    kernel  = threadblocks(kernel,ceil((d(1:3))/2));
 
     setConstantMemory(kernel,'d',usize(d), 'vox',single(vox), 'lambdap',single(lambdap.^2), 'lambdal',single(lambdal));
     for it=1:nit
-        for ok=0:2
-            for oj=0:2
-                for oi=0:2
+        for ok=0:1
+            for oj=0:1
+                for oi=0:1
                     setConstantMemory(kernel,'o',usize([oi oj ok]));
                     y  = feval(kernel, y, x);
                 end
@@ -57,6 +57,8 @@ if isa(x,'gpuArray')
     %fprintf('\n');
 else
     loadlib('TVdenoise3d');
-    y = calllib('TVdenoise3d','TVdenoise3d', y, x, usize(d), single(vox), single(lambdap.^2), single(lambdal), uint32(nit));
+    for it=1:nit
+        y = calllib('TVdenoise3d','TVdenoise3d', y, x, usize(d), single(vox), single(lambdap.^2), single(lambdal));
+    end
     y = reshape(y,d); % Needed because callib seems to return 2D arrays only
 end

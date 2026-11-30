@@ -1,6 +1,6 @@
 /*
  * John Ashburner
- * Copyright (C) 2023 Wellcome Centre for Human Neuroimaging
+ * Copyright (C) 2023 Department of Imaging Neuroscience, UCL
  */
 
 #define CUDA
@@ -20,3 +20,4 @@ __global__ void lbessi_element(float *out, const float nu, const float *z, const
     if (i >= numel) return;
     out[i] = lbessif(nu,z[i]);
 }
+
