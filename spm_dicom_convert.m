@@ -1422,7 +1422,7 @@ function val = GetNumaris4NumVal(str,name)
 val1 = GetNumaris4Val(str,name);
 val  = zeros(size(val1,1),1);
 for k = 1:size(val1,1)
-    val(k) = sscanf(val1(k,:),'%g',1); % robust to trailing NUL in CSA items
+    val(k) = sscanf(val1(k,:),'%g',1); % robust to trailing null characters in Siemens Common Sungo Architecture items
 end
 
 
