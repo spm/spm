@@ -818,8 +818,7 @@ nc = GetNumaris4NumVal(privdat,'Columns');
 nr = GetNumaris4NumVal(privdat,'Rows');
 ns = GetNumaris4NumVal(privdat,'NumberOfFrames');
 if isempty(ns) || ns < 1, ns = 1; end
-% Number of time points stored per voxel: 'DataPointColumns' (as in
-% spec2nii), otherwise sSpecPara.lVectorSize from SIEMENS ASCII header
+% Number of time points stored per voxel: 'DataPointColumns', otherwise sSpecPara.lVectorSize from SIEMENS ASCII header
 ntp = GetNumaris4NumVal(privdat,'DataPointColumns');
 if isempty(ntp) || ntp < 1
     ac = ReadAscconv(Headers{1});
@@ -920,7 +919,7 @@ y2 = [orient*[0;0;z];0];
 DicomToPatient = [y1 y2 R]/[x1 x2 eye(4,2)];
 mat              = PatientToTal*DicomToPatient*shift_vx*AnalyzeToDicom;
 
-% Consistency check of the grid position against the prescribed CSI slab
+% Consistency check of the grid position against the prescribed MRSI slab
 %--------------------------------------------------------------------------
 if nc*nr > 1
     mat = CheckSpectroscopyPosition(Headers{1}, privdat, mat, PatientToTal, ...
@@ -992,7 +991,7 @@ end
 % function mat = CheckSpectroscopyPosition(Header, privdat, mat, PatientToTal, orient, dim)
 %==========================================================================
 function mat = CheckSpectroscopyPosition(Header, privdat, mat, PatientToTal, orient, dim)
-% The centre of the CSI grid should coincide with the centre of the CSI
+% The centre of the MRSI grid should coincide with the centre of the MRSI
 % slab prescribed in the protocol (sSliceArray.asSlice[0].sPosition, or
 % VoiPosition if the protocol is not available). Some (research)
 % reconstructions write an ImagePositionPatient that ignores the slab
