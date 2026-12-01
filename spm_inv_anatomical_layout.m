@@ -202,22 +202,22 @@ if isempty(precalculated)
 	if ismember(fiducials.LPA, unused_head_positions, 'rows')
     	tmpPos = fiducials.LPA;
     	[fiducials.LPA, head_positions, tri] = find_line_triangle_intersection(l_vec, origin, head_positions, tri, dec_point);
-    	disp(['LPA not on boundary of convex head surface. Adjusted by ', num2str(pdist([tmpPos;fiducials.LPA])), unit])
+    	disp(['LPA not on boundary of convex head surface. Adjusted by ', num2str(norm(tmpPos - fiducials.LPA)), unit])
 	end
 	if ismember(fiducials.RPA, unused_head_positions, 'rows')
     	tmpPos = fiducials.RPA;
     	[fiducials.RPA, head_positions, tri] = find_line_triangle_intersection(r_vec, origin, head_positions, tri, dec_point);
-    	disp(['RPA not on boundary of convex head surface. Adjusted by ', num2str(pdist([tmpPos;fiducials.RPA])), unit])
+    	disp(['RPA not on boundary of convex head surface. Adjusted by ', num2str(norm(tmpPos - fiducials.RPA)), unit])
 	end
 	if ismember(fiducials.INI, unused_head_positions, 'rows')
     	tmpPos = fiducials.INI;
     	[fiducials.INI, head_positions, tri] = find_line_triangle_intersection(p_vec, origin, head_positions, tri, dec_point);
-    	disp(['INI not on boundary of convex head surface. Adjusted by ', num2str(pdist([tmpPos;fiducials.INI])), unit])
+    	disp(['INI not on boundary of convex head surface. Adjusted by ', num2str(norm(tmpPos - fiducials.INI)), unit])
 	end
 	if ismember(fiducials.NAS, unused_head_positions, 'rows')
     	tmpPos = fiducials.NAS;
     	[fiducials.NAS, head_positions, tri] = find_line_triangle_intersection(a_vec, origin, head_positions, tri, dec_point);
-    	disp(['NAS not on boundary of convex head surface. Adjusted by ', num2str(pdist([tmpPos;fiducials.NAS])), unit])
+    	disp(['NAS not on boundary of convex head surface. Adjusted by ', num2str(norm(tmpPos - fiducials.NAS)), unit])
 	end
 	
 	% Update origin and vectors as they may have changed. Probably pointless?
