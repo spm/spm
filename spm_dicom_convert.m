@@ -977,10 +977,13 @@ function mat = CheckSpectroscopyPosition(fname, privdat, asc, mat, PatientToTal,
 % slab prescribed in the protocol (sSliceArray.asSlice[0].sPosition). Some
 % (research) reconstructions write an ImagePositionPatient that ignores the
 % slab offset. If so, the grid is translated onto the prescribed centre.
+% Differences of only half a voxel are not corrected, as they can come from
+% the position convention (voxel corner or centre, even number of slices).
 % asc    - ASCCONV protocol text (from ReadAscconv)
 % orient - [row col normal] direction cosines (DICOM patient coordinates)
 % dim    - [nc nr ns] grid size
 if isempty(strfind(asc,'sSliceArray.asSlice[0].')), return; end
+if isempty(regexp(asc,'sSliceArray\.lSize\s*=\s*1\s','once')), return; end % single slab only
 if any(GetNumaris4NumVal(privdat,'CsiGridshiftVector')), return; end % shifted grid
 
 f = {'dSag','dCor','dTra'};
@@ -1002,6 +1005,14 @@ delta = PatientToTal*[centre; 1] - mat*[(dim(:)+1)/2; 1];
 delta = delta(1:3);
 if norm(delta) > 0.1 % mm
     d = orient'*(PatientToTal(1:3,1:3)\delta); % along [row col normal]
+    half = sqrt(sum(mat(1:3,1:3).^2))'/2; % half a voxel
+    if all(abs(d) < 0.05 | abs(abs(d)-half) < 0.05)
+        warning('spm_dicom_convert:spectroscopy',...
+            ['%s: grid centre is half a voxel from the slab centre, position not changed. ' ...
+             'Difference is %.2f mm (row), %.2f mm (column), %.2f mm (normal).'],...
+            fname, d(1), d(2), d(3));
+        return;
+    end
     warning('spm_dicom_convert:spectroscopy',...
         ['%s: grid centre does not match the slab centre. ' ...
          'Shifting by %.2f mm (row), %.2f mm (column), %.2f mm (normal).'],...
