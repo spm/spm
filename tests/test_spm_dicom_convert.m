@@ -60,6 +60,19 @@ for i=1:numel(bad)
    testCase.verifyEqual(N.dat(:,:,:,:,:), testCase.expected(2));
    testCase.verifyNumElements(dir(fullfile(testCase.outdir,'*.nii')), 1);
 end
+% No output folder for a skipped series
+out = fullfile(testCase.outdir, 'skipped');
+mkdir(out);
+testCase.verifyWarning(@() spm_dicom_convert(bad{1},...
+   'all','series','nii',out), 'spm_dicom_convert:spectroscopy');
+testCase.verifyNumElements(dir(out), 2); % . and ..
+end
+
+function test_no_series_uid(testCase)
+% The SeriesInstanceUID can be missing, for example in anonymised data
+H = cellfun(@(h) rmfield(h,'SeriesInstanceUID'), testCase.series(1, 0), 'UniformOutput',false);
+N = testCase.convert(H, 1);
+testCase.verifyEqual(N.dat(:,:,:,:,:), testCase.expected(1));
 end
 
 function test_position(testCase)
@@ -128,7 +141,7 @@ for i=1:4
       'SOPClassUID','1.3.12.2.1107.5.9.1', ...
       'PrivateCreatorCode','SIEMENS CSA NON-IMAGE ', ...
       'PatientID','test', ...
-      'SeriesInstanceUID',sprintf('1.2.%d',num), 'SeriesNumber',num, ...
+      'SeriesInstanceUID',sprintf('1.2.%d',num), 'SeriesNumber',num, 'ProtocolName','test', ...
       'AcquisitionNumber',1, 'InstanceNumber',first+i-1, ...
       'StartOfCSAData',0, 'SizeOfCSAData',2*3*5*2*4);
    H{i}.CSANonImageHeaderInfoVB = struct('name',{},'nitems',{},'item',{});

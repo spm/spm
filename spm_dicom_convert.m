@@ -773,7 +773,11 @@ if ~isfield(Headers{1},'CSANonImageHeaderInfoVA') && ~isfield(Headers{1},'CSANon
     Headers = spm_dicom_headers(char(cellfun(@(h) h.Filename, Headers, 'UniformOutput', false)));
 end
 % Each series is written to its own volume
-[~,~,ind] = unique(cellfun(@(h) h.SeriesInstanceUID, Headers, 'UniformOutput', false), 'stable');
+uid = repmat({''}, 1, numel(Headers));
+for i=1:numel(Headers)
+    if isfield(Headers{i},'SeriesInstanceUID'), uid{i} = Headers{i}.SeriesInstanceUID; end
+end
+[~,~,ind] = unique(uid, 'stable');
 for i=1:max(ind)
     fnames = [fnames; ConvertSpectroscopySeries(Headers(ind==i), RootDirectory, format, OutputDirectory, meta)];
 end
@@ -788,7 +792,6 @@ fnames = {};
 % sequence version), as the geometry is taken from the first file
 [num,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
 Headers = Headers(ord);
-fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 
 % private field to use - depends on SIEMENS software version
 if isfield(Headers{1}, 'CSANonImageHeaderInfoVA')
@@ -929,6 +932,7 @@ end
 
 % Write the image volume
 %--------------------------------------------------------------------------
+fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 Nii    = nifti;
 pinfo  = [1 0];
 if isfield(Headers{1},'RescaleSlope'),      pinfo(1) = Headers{1}.RescaleSlope;     end
