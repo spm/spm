@@ -767,38 +767,14 @@ end
 % function fnames = ConvertSpectroscopy(Headers, RootDirectory, format, OutputDirectory, meta)
 %==========================================================================
 function fnames = ConvertSpectroscopy(Headers, RootDirectory, format, OutputDirectory, meta)
-% Group files by series and sort them by InstanceNumber, so that data split
-% over several files (e.g. 3D MRSI with one partition per file) are
-% assembled in the right order whatever order the files were selected in.
 fnames = {};
-uid    = cell(size(Headers));
-for i=1:numel(Headers)
-    if isfield(Headers{i},'SeriesInstanceUID')
-        uid{i} = Headers{i}.SeriesInstanceUID;
-    else
-        uid{i} = sprintf('%d',Headers{i}.SeriesNumber);
-    end
+% "Essential" headers lack the SIEMENS spectroscopy fields: re-read them
+if ~isfield(Headers{1},'CSANonImageHeaderInfoVA') && ~isfield(Headers{1},'CSANonImageHeaderInfoVB')
+    Headers = spm_dicom_headers(char(cellfun(@(h) h.Filename, Headers, 'UniformOutput', false)));
 end
-[~,~,series] = unique(uid);
-for j=1:max(series)
-    SeriesHeaders = Headers(series==j);
-    [~,ord]       = sort(cellfun(@(h) h.InstanceNumber, SeriesHeaders));
-    SeriesHeaders = SeriesHeaders(ord);
-    while ~isempty(SeriesHeaders)
-        [fname, nused] = ConvertSpectroscopyVolume(SeriesHeaders, RootDirectory, format, OutputDirectory, meta);
-        if ~isempty(fname), fnames = [fnames; {fname}]; end
-        SeriesHeaders  = SeriesHeaders(nused+1:end);
-    end
-end
-
-
-%==========================================================================
-% function [fname, nused] = ConvertSpectroscopyVolume(Headers, RootDirectory, format, OutputDirectory, meta)
-%==========================================================================
-function [fname, nused] = ConvertSpectroscopyVolume(Headers, RootDirectory, format, OutputDirectory, meta)
-% Headers must be sorted by InstanceNumber. The first NumberOfFrames files
-% are written to one NIfTI file; nused returns how many files were used.
-nused = numel(Headers);
+% Sort by InstanceNumber, as the geometry is taken from the first file
+[~,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
+Headers = Headers(ord);
 fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 
 % private field to use - depends on SIEMENS software version
@@ -817,26 +793,17 @@ end
 nc = GetNumaris4NumVal(privdat,'Columns');
 nr = GetNumaris4NumVal(privdat,'Rows');
 ns = GetNumaris4NumVal(privdat,'NumberOfFrames');
-if isempty(ns) || ns < 1, ns = 1; end
-% Number of time points stored per voxel: 'DataPointColumns', otherwise sSpecPara.lVectorSize from SIEMENS ASCII header
-ntp = GetNumaris4NumVal(privdat,'DataPointColumns');
-if isempty(ntp) || ntp < 1
-    ac = ReadAscconv(Headers{1});
-    try
-        ntp = ac.sSpecPara.lVectorSize;
-    catch
-        disp('Don''t know how to handle these spectroscopy data');
-        fname = '';
-        return;
-    end
-end
-
-% One file per partition (3D MRSI) or a single file (SVS, 2D CSI)
-nused = min(ns, numel(Headers));
-if ns > 1 && nused < ns
-    warning('spm_dicom_convert:spectroscopy',...
-        '%s: expected %d files, found %d. Missing partitions are left empty.',...
-        fname, ns, nused);
+% Guess number of timepoints in file - I don't know for sure whether this should be
+% 'DataPointRows'-by-'DataPointColumns', 'SpectroscopyAcquisitionDataColumns'
+% or sSpecPara.lVectorSize from SIEMENS ASCII header
+% ntp = GetNumaris4NumVal(privdat,'DataPointRows')*GetNumaris4NumVal(privdat,'DataPointColumns');
+[ac, asc] = ReadAscconv(Headers{1});
+try
+    ntp = ac.sSpecPara.lVectorSize;
+catch
+    disp('Don''t know how to handle these spectroscopy data');
+    fname = '';
+    return;
 end
 dim    = [nc nr ns ntp 2];
 dt     = spm_type('float32'); % Fixed datatype
@@ -918,12 +885,8 @@ y2 = [orient*[0;0;z];0];
 
 DicomToPatient = [y1 y2 R]/[x1 x2 eye(4,2)];
 mat              = PatientToTal*DicomToPatient*shift_vx*AnalyzeToDicom;
-
-% Consistency check of the grid position against the prescribed MRSI slab
-%--------------------------------------------------------------------------
-if nc*nr > 1
-    mat = CheckSpectroscopyPosition(Headers{1}, privdat, mat, PatientToTal, ...
-        orient, [nc nr ns]);
+if nc*nr > 1 % MRSI: check grid position against the prescribed slab
+    mat = CheckSpectroscopyPosition(Headers{1}.Filename, privdat, asc, mat, PatientToTal, orient, [nc nr ns]);
 end
 
 % Possibly useful information
@@ -977,110 +940,58 @@ if meta
     Nii = spm_dicom_metadata(Nii,Headers{1});
 end
 
-% Headers are sorted by InstanceNumber (which, depending on the sequence
-% version, starts at 0 or 1), so file k holds partition k of a 3D MRSI.
-for slice = 1:nused
+% InstanceNumber represents in 3D MRSI slice number, 
+% but depending on sequence version it starts with 0 or 1:
+ns_min = min(cellfun(@(x) x.InstanceNumber, Headers([1 ns]))); 
+
+for slice = 1:ns
     % Read data, swap dimensions
+
     data = permute(reshape(ReadSpectData(Headers{slice},nr, nc, ntp),[dim([5 4 1 2]) 1]), ...
         [3 4 5 2 1]);
-    Nii.dat(:,:,slice,:,:) = data;
+    Nii.dat(:,:,Headers{slice}.InstanceNumber+mod(1,ns_min),:,:) = data;
 end
+fnames = {fname};
 
 
 %==========================================================================
-% function mat = CheckSpectroscopyPosition(Header, privdat, mat, PatientToTal, orient, dim)
+% function mat = CheckSpectroscopyPosition(fname, privdat, asc, mat, PatientToTal, orient, dim)
 %==========================================================================
-function mat = CheckSpectroscopyPosition(Header, privdat, mat, PatientToTal, orient, dim)
+function mat = CheckSpectroscopyPosition(fname, privdat, asc, mat, PatientToTal, orient, dim)
 % The centre of the MRSI grid should coincide with the centre of the MRSI
-% slab prescribed in the protocol (sSliceArray.asSlice[0].sPosition, or
-% VoiPosition if the protocol is not available). Some (research)
-% reconstructions write an ImagePositionPatient that ignores the slab
-% offset, i.e. a grid centred on the scanner isocentre. If such a
-% discrepancy is found, the grid is translated onto the prescribed centre.
+% slab prescribed in the protocol (sSliceArray.asSlice[0].sPosition). Some
+% (research) reconstructions write an ImagePositionPatient that ignores the
+% slab offset. If so, the grid is translated onto the prescribed centre.
+% asc    - ASCCONV protocol text (from ReadAscconv)
 % orient - [row col normal] direction cosines (DICOM patient coordinates)
 % dim    - [nc nr ns] grid size
+if isempty(strfind(asc,'sSliceArray.asSlice[0].')), return; end
+if any(GetNumaris4NumVal(privdat,'CsiGridshiftVector')), return; end % shifted grid
 
-tol = 0.1; % mm
-
-% A deliberately shifted grid need not be centred on the slab
-gs = GetNumaris4NumVal(privdat,'CsiGridshiftVector');
-if any(gs), return; end
-
-% Prescribed slab centre and normal (DICOM patient coordinates)
-%--------------------------------------------------------------------------
-X = ReadAscconvText(Header);
-if isempty(X) && isfield(Header,'Filename')
-    % Protocol not kept in "essential" headers: re-read this one file
-    hdr = spm_dicom_headers(Header.Filename);
-    if ~isempty(hdr), X = ReadAscconvText(hdr{1}); end
+f = {'dSag','dCor','dTra'};
+centre = zeros(3,1);
+normal = zeros(3,1);
+for k=1:3 % entries that are zero are omitted from ASCCONV
+    tok = regexp(asc,['sSliceArray\.asSlice\[0\]\.sPosition\.' f{k} '\s*=\s*(\S+)'],'tokens','once');
+    if ~isempty(tok), centre(k) = str2double(tok{1}); end
+    tok = regexp(asc,['sSliceArray\.asSlice\[0\]\.sNormal\.'   f{k} '\s*=\s*(\S+)'],'tokens','once');
+    if ~isempty(tok), normal(k) = str2double(tok{1}); end
 end
-if ~isempty(strfind(X,'sSliceArray.asSlice[0].'))
-    f      = {'dSag','dCor','dTra'};
-    centre = zeros(3,1); % ASCCONV omits entries that are zero
-    normal = zeros(3,1);
-    for k=1:3
-        centre(k) = GetAscconvNumVal(X,['sSliceArray.asSlice[0].sPosition.' f{k}]);
-        normal(k) = GetAscconvNumVal(X,['sSliceArray.asSlice[0].sNormal.'   f{k}]);
-    end
-    src = 'sSliceArray.asSlice[0].sPosition';
-else
-    centre = GetNumaris4NumVal(privdat,'VoiPosition');
-    normal = GetNumaris4NumVal(privdat,'VoiOrientation');
-    src    = 'VoiPosition';
-end
-if numel(centre)~=3, return; end
-
-% Only a translation can be corrected: orientation must agree
-if numel(normal)==3 && any(normal) && abs(orient(:,3)'*normal(:))/norm(normal) < 0.999
+if any(normal) && abs(orient(:,3)'*normal)/norm(normal) < 0.999
     warning('spm_dicom_convert:spectroscopy',...
-        '%s: slab normal in %s does not match the grid orientation; position not checked.',...
-        Header.Filename, src);
+        '%s: slab and grid orientations differ; position not checked.', fname);
     return;
 end
 
-% Compare centre of the grid with the prescribed centre
-%--------------------------------------------------------------------------
-grid_centre = mat*[(dim(:)+1)/2; 1];
-slab_centre = PatientToTal*[centre(:); 1];
-delta       = slab_centre(1:3) - grid_centre(1:3);
-if norm(delta) > tol
+delta = PatientToTal*[centre; 1] - mat*[(dim(:)+1)/2; 1];
+delta = delta(1:3);
+if norm(delta) > 0.1 % mm
     d = orient'*(PatientToTal(1:3,1:3)\delta); % along [row col normal]
     warning('spm_dicom_convert:spectroscopy',...
-        ['%s: grid centre does not match the slab centre in %s. ' ...
+        ['%s: grid centre does not match the slab centre. ' ...
          'Shifting by %.2f mm (row), %.2f mm (column), %.2f mm (normal).'],...
-        Header.Filename, src, d(1), d(2), d(3));
+        fname, d(1), d(2), d(3));
     mat(1:3,4) = mat(1:3,4) + delta;
-end
-
-
-%==========================================================================
-% function X = ReadAscconvText(Header)
-%==========================================================================
-function X = ReadAscconvText(Header)
-% Raw SIEMENS protocol text (containing the ASCCONV section), or ''
-if isfield(Header, 'CSAMiscProtocolHeaderInfoVA')
-    X = GetNumaris4Val(Header.CSAMiscProtocolHeaderInfoVA,'MrProtocol');
-elseif isfield(Header, 'CSAMiscProtocolHeaderInfoVB')
-    X = GetNumaris4Val(Header.CSAMiscProtocolHeaderInfoVB,'MrPhoenixProtocol');
-elseif isfield(Header, 'CSASeriesHeaderInfo')
-    X = GetNumaris4Val(Header.CSASeriesHeaderInfo,'MrProtocol');
-else
-    X = '';
-end
-X = reshape(char(X)',1,[]);
-
-
-%==========================================================================
-% function val = GetAscconvNumVal(X, key)
-%==========================================================================
-function val = GetAscconvNumVal(X, key)
-% Numerical value of an ASCCONV entry, e.g.
-% 'sSliceArray.asSlice[0].sPosition.dTra'. Absent entries are zero.
-tok = regexp(X, [regexptranslate('escape',key) '\s*=\s*([-+0-9.eE]+)'], 'tokens', 'once');
-if isempty(tok)
-    val = 0;
-else
-    val = str2double(tok{1});
 end
 
 
@@ -1422,7 +1333,7 @@ function val = GetNumaris4NumVal(str,name)
 val1 = GetNumaris4Val(str,name);
 val  = zeros(size(val1,1),1);
 for k = 1:size(val1,1)
-    val(k) = sscanf(val1(k,:),'%g',1); % robust to trailing null characters in Siemens Common Sungo Architecture items
+    val(k)=sscanf(val1(k,:),'%g',1); % robust to trailing null characters in Siemens Common Sungo Architecture items
 end
 
 
@@ -1595,9 +1506,9 @@ end
 
 
 %==========================================================================
-% function ret = ReadAscconv(Header)
+% function [ret, X] = ReadAscconv(Header)
 %==========================================================================
-function ret = ReadAscconv(Header)
+function [ret, X] = ReadAscconv(Header)
 % In SIEMENS data, there is an ASCII text section with
 % additional information items. This section starts with a code
 % ### ASCCONV BEGIN <some version string> ###
@@ -1615,6 +1526,7 @@ function ret = ReadAscconv(Header)
 % In addition, there seems to be "__attribute__" meta information for some
 % items. All "field names" starting with "_" are currently silently ignored.
 ret=struct;
+X='';
 
 % get ascconv data
 if isfield(Header, 'CSAMiscProtocolHeaderInfoVA')
