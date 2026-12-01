@@ -772,10 +772,26 @@ fnames = {};
 if ~isfield(Headers{1},'CSANonImageHeaderInfoVA') && ~isfield(Headers{1},'CSANonImageHeaderInfoVB')
     Headers = spm_dicom_headers(char(cellfun(@(h) h.Filename, Headers, 'UniformOutput', false)));
 end
-% Sort by InstanceNumber, as the geometry is taken from the first file
-[~,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
+% Each series is written to its own volume
+uid = repmat({''}, 1, numel(Headers));
+for i=1:numel(Headers)
+    if isfield(Headers{i},'SeriesInstanceUID'), uid{i} = Headers{i}.SeriesInstanceUID; end
+end
+[~,~,ind] = unique(uid, 'stable');
+for i=1:max(ind)
+    fnames = [fnames; ConvertSpectroscopySeries(Headers(ind==i), RootDirectory, format, OutputDirectory, meta)];
+end
+
+
+%==========================================================================
+% function fnames = ConvertSpectroscopySeries(Headers, RootDirectory, format, OutputDirectory, meta)
+%==========================================================================
+function fnames = ConvertSpectroscopySeries(Headers, RootDirectory, format, OutputDirectory, meta)
+fnames = {};
+% Sort by InstanceNumber (slice number, starts with 0 or 1 depending on the
+% sequence version), as the geometry is taken from the first file
+[num,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
 Headers = Headers(ord);
-fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 
 % private field to use - depends on SIEMENS software version
 if isfield(Headers{1}, 'CSANonImageHeaderInfoVA')
@@ -793,6 +809,12 @@ end
 nc = GetNumaris4NumVal(privdat,'Columns');
 nr = GetNumaris4NumVal(privdat,'Rows');
 ns = GetNumaris4NumVal(privdat,'NumberOfFrames');
+if any(ns > 1) && (numel(Headers) ~= ns || any(diff(num) ~= 1))
+    warning('spm_dicom_convert:spectroscopy',...
+        '%s: series skipped, its %d file(s) are not %d consecutive slices.',...
+        Headers{1}.Filename, numel(Headers), ns);
+    return;
+end
 % Guess number of timepoints in file - I don't know for sure whether this should be
 % 'DataPointRows'-by-'DataPointColumns', 'SpectroscopyAcquisitionDataColumns'
 % or sSpecPara.lVectorSize from SIEMENS ASCII header
@@ -910,6 +932,7 @@ end
 
 % Write the image volume
 %--------------------------------------------------------------------------
+fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 Nii    = nifti;
 pinfo  = [1 0];
 if isfield(Headers{1},'RescaleSlope'),      pinfo(1) = Headers{1}.RescaleSlope;     end
@@ -940,16 +963,12 @@ if meta
     Nii = spm_dicom_metadata(Nii,Headers{1});
 end
 
-% InstanceNumber represents in 3D MRSI slice number, 
-% but depending on sequence version it starts with 0 or 1:
-ns_min = min(cellfun(@(x) x.InstanceNumber, Headers([1 ns]))); 
-
 for slice = 1:ns
     % Read data, swap dimensions
 
     data = permute(reshape(ReadSpectData(Headers{slice},nr, nc, ntp),[dim([5 4 1 2]) 1]), ...
         [3 4 5 2 1]);
-    Nii.dat(:,:,Headers{slice}.InstanceNumber+mod(1,ns_min),:,:) = data;
+    Nii.dat(:,:,slice,:,:) = data;
 end
 fnames = {fname};
 
@@ -962,10 +981,13 @@ function mat = CheckSpectroscopyPosition(fname, privdat, asc, mat, PatientToTal,
 % slab prescribed in the protocol (sSliceArray.asSlice[0].sPosition). Some
 % (research) reconstructions write an ImagePositionPatient that ignores the
 % slab offset. If so, the grid is translated onto the prescribed centre.
+% Differences of only half a voxel are not corrected, as they can come from
+% the position convention (voxel corner or centre, even number of slices).
 % asc    - ASCCONV protocol text (from ReadAscconv)
 % orient - [row col normal] direction cosines (DICOM patient coordinates)
 % dim    - [nc nr ns] grid size
 if isempty(strfind(asc,'sSliceArray.asSlice[0].')), return; end
+if isempty(regexp(asc,'sSliceArray\.lSize\s*=\s*1\s','once')), return; end % single slab only
 if any(GetNumaris4NumVal(privdat,'CsiGridshiftVector')), return; end % shifted grid
 
 f = {'dSag','dCor','dTra'};
@@ -987,6 +1009,14 @@ delta = PatientToTal*[centre; 1] - mat*[(dim(:)+1)/2; 1];
 delta = delta(1:3);
 if norm(delta) > 0.1 % mm
     d = orient'*(PatientToTal(1:3,1:3)\delta); % along [row col normal]
+    half = sqrt(sum(mat(1:3,1:3).^2))'/2; % half a voxel
+    if all(abs(d) < 0.05 | abs(abs(d)-half) < 0.05)
+        warning('spm_dicom_convert:spectroscopy',...
+            ['%s: grid centre is half a voxel from the slab centre, position not changed. ' ...
+             'Difference is %.2f mm (row), %.2f mm (column), %.2f mm (normal).'],...
+            fname, d(1), d(2), d(3));
+        return;
+    end
     warning('spm_dicom_convert:spectroscopy',...
         ['%s: grid centre does not match the slab centre. ' ...
          'Shifting by %.2f mm (row), %.2f mm (column), %.2f mm (normal).'],...
