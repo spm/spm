@@ -772,8 +772,21 @@ fnames = {};
 if ~isfield(Headers{1},'CSANonImageHeaderInfoVA') && ~isfield(Headers{1},'CSANonImageHeaderInfoVB')
     Headers = spm_dicom_headers(char(cellfun(@(h) h.Filename, Headers, 'UniformOutput', false)));
 end
-% Sort by InstanceNumber, as the geometry is taken from the first file
-[~,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
+% Each series is written to its own volume
+[~,~,ind] = unique(cellfun(@(h) h.SeriesInstanceUID, Headers, 'UniformOutput', false), 'stable');
+for i=1:max(ind)
+    fnames = [fnames; ConvertSpectroscopySeries(Headers(ind==i), RootDirectory, format, OutputDirectory, meta)];
+end
+
+
+%==========================================================================
+% function fnames = ConvertSpectroscopySeries(Headers, RootDirectory, format, OutputDirectory, meta)
+%==========================================================================
+function fnames = ConvertSpectroscopySeries(Headers, RootDirectory, format, OutputDirectory, meta)
+fnames = {};
+% Sort by InstanceNumber (slice number, starts with 0 or 1 depending on the
+% sequence version), as the geometry is taken from the first file
+[num,ord] = sort(cellfun(@(h) h.InstanceNumber, Headers));
 Headers = Headers(ord);
 fname = getfilelocation(Headers{1}, RootDirectory,'S',format,OutputDirectory);
 
@@ -793,6 +806,12 @@ end
 nc = GetNumaris4NumVal(privdat,'Columns');
 nr = GetNumaris4NumVal(privdat,'Rows');
 ns = GetNumaris4NumVal(privdat,'NumberOfFrames');
+if any(ns > 1) && (numel(Headers) ~= ns || any(diff(num) ~= 1))
+    warning('spm_dicom_convert:spectroscopy',...
+        '%s: series skipped, its %d file(s) are not %d consecutive slices.',...
+        Headers{1}.Filename, numel(Headers), ns);
+    return;
+end
 % Guess number of timepoints in file - I don't know for sure whether this should be
 % 'DataPointRows'-by-'DataPointColumns', 'SpectroscopyAcquisitionDataColumns'
 % or sSpecPara.lVectorSize from SIEMENS ASCII header
@@ -940,16 +959,12 @@ if meta
     Nii = spm_dicom_metadata(Nii,Headers{1});
 end
 
-% InstanceNumber represents in 3D MRSI slice number, 
-% but depending on sequence version it starts with 0 or 1:
-ns_min = min(cellfun(@(x) x.InstanceNumber, Headers([1 ns]))); 
-
 for slice = 1:ns
     % Read data, swap dimensions
 
     data = permute(reshape(ReadSpectData(Headers{slice},nr, nc, ntp),[dim([5 4 1 2]) 1]), ...
         [3 4 5 2 1]);
-    Nii.dat(:,:,Headers{slice}.InstanceNumber+mod(1,ns_min),:,:) = data;
+    Nii.dat(:,:,slice,:,:) = data;
 end
 fnames = {fname};
 
