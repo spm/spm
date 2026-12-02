@@ -76,7 +76,7 @@ end
 vol1_mean = alignment_stuff(vol1);
 vol2_mean = alignment_stuff(vol2);
 
-%-Optional: loading or calculating initial VDM estimate: 
+%-Optional: loading or calculating initial VDM estimate:
 hasVDM = exist('VDMprior','var') && ~isempty(VDMprior);
 hasPH = exist('vol1_pha','var')   && ~isempty(vol1_pha);
 
@@ -89,10 +89,10 @@ elseif hasVDM && ~hasPH
     u0  = single(Nu0.dat(:,:,:));
 elseif ~hasVDM && hasPH
     % only phase provided
-    u0 = spm_est_vdm_from_phase(vol1, vol1_mean, vol1_pha, t_readout, TE, PE_dir, outdir) ;  
-else 
+    u0 = spm_est_vdm_from_phase(vol1, vol1_mean, vol1_pha, t_readout, TE, PE_dir, outdir) ;
+else
     error(sprintf(['Both initial estimate of VDM and phase provided - not sure what to use as VDM prior.' ...
-               'Please provide only one or the other.']));
+                   'Please provide only one or the other.']));
 end
 
 
@@ -118,8 +118,15 @@ f2_0 = f2_0/rescale2;
 sd   = [sd(1)/rescale1 sd(2)/rescale2];  % Rescale the standard deviations
 sig2 = double(sum(sd.^2));               % Variance of difference is sum of variances
 
-
-ord  = [0 rinterp 0  0 0 0];
+if jac == 1
+    % Boundary conditions for phase encode direction should be wrapped,
+    % whereas the other boundaries should allow free movement. This is
+    % possible here, but spm_field (used by scope_basic) does not support
+    % mixed boundary conditions.
+    ord  = [0 rinterp 0  0 1 0];
+else
+    ord  = [0 rinterp 0  0 0 0];
+end
 spm_field('bound',1);                     % Set boundary conditions for spm_field
 
 d    = size(f1_0);
@@ -144,8 +151,10 @@ for fwhm = FWHM % Loop over spatial scales
     % Smooth the images according to the current spatial scale
     %----------------------------------------------------------------------
     fprintf('%4g:', fwhm);
-    f1  = spm_diffeo('bsplinc', f1_0,ord);
-    f2  = spm_diffeo('bsplinc', f2_0,ord);
+    f1  = spm_diffeo('bsplinc', f1_0, ord);
+    f2  = spm_diffeo('bsplinc', f2_0, ord);
+
+    % Smoothing should really account for the differing boundary conditions
     spm_smooth(f1,f1,[1 1 1]*fwhm); % Note the side effects
     spm_smooth(f2,f2,[1 1 1]*fwhm); % Note the side effects
 
@@ -266,7 +275,7 @@ if nargin<11 || isempty(fwhm), fwhm = 0;     end
 if nargin<10 || isempty(FG),   FG   = 0;     end
 if nargin<9  || isempty(nit),  nit  = 10;    end
 if nargin<8  || isempty(tol),  tol  = 2e-3;  end
-if nargin<7  || isempty(ord),  ord  = [1 1 1  0 0 0]; end
+if nargin<7  || isempty(ord),  ord  = [0 1 0 0 0 0]; end
 if nargin<6  || isempty(reg),  reg  = [0 10 100]; end
 if nargin<5  || isempty(vx),   vx   = [1 1 1]; end
 
@@ -333,16 +342,16 @@ fprintf('\n');
 
 if nargout>=2
     phi(:,:,:,2) = id(:,:,:,2) + single(u);
-    wf1 = spm_diffeo('bsplins',f1,phi,ord);
+    wf1 = spm_diffeo('bsplins', f1, phi, ord);
     phi(:,:,:,2) = id(:,:,:,2) - single(u);
-    wf2 = spm_diffeo('bsplins',f2,phi,ord);
+    wf2 = spm_diffeo('bsplins', f2, phi, ord);
 end
 
 end
 % ===========================================================================
 
 % ===========================================================================
-function [u,wf1,wf2] = scope_jacobians(u, f1,f2, sig2, vx, reg, ord, tol, nit, FG, fwhm, u0)
+function [u, wf1,wf2] = scope_jacobians(u, f1,f2, sig2, vx, reg, ord, tol, nit, FG, fwhm, u0)
 % It include in the process the changes of intensities due to
 % stretching and compression.
 if isempty(u)
@@ -353,20 +362,20 @@ if nargin<11 || isempty(fwhm), fwhm = 0;     end
 if nargin<10 || isempty(FG),   FG   = 0;     end
 if nargin<9  || isempty(nit),  nit  = 10;    end
 if nargin<8  || isempty(tol),  tol  = 2e-3;  end
-if nargin<7  || isempty(ord),  ord  = [1 1 1  0 0 0]; end
+if nargin<7  || isempty(ord),  ord  = [0 1 0  0 1 0]; end
 if nargin<6  || isempty(reg),  reg  = [0 10 100]; end
 if nargin<5  || isempty(vx),   vx   = [1 1 1]; end
 
 reg = reg*vx(2)^2; % Adjust to account for phase encode direction voxel size
 d   = size(f1);
-L   = regop(d, vx, reg);
-G   = vx(2)*kron(kron(idop(d(3)),diffop(d(2),vx(2))),idop(d(1))); % Difference operator
+L   = regop(d, vx, reg, [1 0 1]);
+G   = vx(2)*kron(kron(idop(d(3)), diffop(d(2), vx(2), 0)), idop(d(1))); % Difference operator
 G   = (G-G')/2; % Gradient operator (c.f. grad in MATLAB)
 u   = double(u);
 u0  = double(u0);
 id  = identity2(d);
 phi = id;
-filter(d,vx,reg);
+filter(d, vx, reg);
 E   = Inf;
 
 % Iterate until convergence
@@ -374,10 +383,10 @@ E   = Inf;
 for it = 1:nit
 
     phi(:,:,:,2)  = id(:,:,:,2) + single(u);
-    [wf1,~,gf1,~] = spm_diffeo('bsplins',f1,phi,ord);
+    [wf1,~,gf1,~] = spm_diffeo('bsplins', f1, phi, ord);
 
     phi(:,:,:,2)  = id(:,:,:,2) - single(u);
-    [wf2,~,gf2,~] = spm_diffeo('bsplins',f2,phi,ord);
+    [wf2,~,gf2,~] = spm_diffeo('bsplins', f2, phi, ord);
 
     % Deal with potential missing data
     msk = find(~isfinite(wf1) | ~isfinite(wf2));
@@ -387,8 +396,8 @@ for it = 1:nit
     gf2(msk) = 0;
     nvox     = numel(u) - numel(msk);
 
-    Gu    = reshape(full(G*u(:)),d);
-    Lu    = reshape(full(L*(u(:)-u0(:))),d); % L*u
+    Gu    = reshape(full(G*u(:)), d);
+    Lu    = reshape(full(L*(u(:)-u0(:))), d); % L*u
 
     b     = wf1.*(1+Gu) - wf2.*(1-Gu);
     Eprev = E;
@@ -399,7 +408,7 @@ for it = 1:nit
 
     % Construct gradient (g) and Hessian (H) for the Gauss-Newton update. Note that
     % the Hessian is only an approximation, but it is positive definite.
-    At = spdiags(double(gf1(:).*(1+Gu(:))+gf2(:).*(1-Gu(:))),0,numel(u),numel(u)) ...
+    At = spdiags(double(gf1(:).*(1+Gu(:))+gf2(:).*(1-Gu(:))), 0, numel(u), numel(u)) ...
          - double(wf1(:)+wf2(:))'.*G;         % A'
     g   = double(full(At*double(b(:)))/sig2 + Lu(:)); % A'*b + L*u
 
@@ -410,13 +419,13 @@ for it = 1:nit
     H   = (At*At')/double(sig2);
     H   = H + L;          % A'*A + L
 
-    do_display(wf1,wf2,u,Gu,g,FG,fwhm,it);
+    do_display(wf1, wf2, u, Gu, g, FG, fwhm, it);
 
     % Gauss-Newton update via a preconditioned conjugate gradient.  It
     % would be nicer if SPM's multigrid could handle this form of Hessian
     % - but sadly it can't.  Conjugate gradient is slow and often does not
     % converge.
-    [du,flg,relres,numit] = cgs(H,g,1e-1,1000,@precon,[],[]);
+    [du, ~, ~, ~] = cgs(H, g, 1e-1, 1000, @precon, [], []);
     u(:) = u(:) - full(du(:));
     %fprintf(' (%d,%7.4f,%4d)', flg, relres, numit)
 end
@@ -424,21 +433,21 @@ end
 fprintf('\n');
 
 if nargout>=2
-    jd  = reshape(full(G*u(:)),d);
+    jd  = reshape(full(G*u(:)), d);
     phi(:,:,:,2) = id(:,:,:,2) + single(u);
-    wf1 = spm_diffeo('bsplins',f1,phi,ord).*(1+jd);
+    wf1 = spm_diffeo('bsplins', f1, phi, ord).*(1+jd);
     phi(:,:,:,2) = id(:,:,:,2) - single(u);
-    wf2 = spm_diffeo('bsplins',f2,phi,ord).*(1-jd);
+    wf2 = spm_diffeo('bsplins', f2, phi, ord).*(1-jd);
 end
 u = single(u);
 end
 % ===========================================================================
 
 % ===========================================================================
-function do_display(wf1,wf2,u,jd,g,FG,fwhm,it)
+function do_display(wf1, wf2, u, jd, g, FG, fwhm, it)
 % Display SCOPE iterations in Graphics window
 if FG==0, return; end
-pl = ceil(size(wf1,3)*0.5);
+pl = ceil(size(wf1, 3)*0.5);
 
 pic1 = wf1(:,:,pl);
 pic2 = wf2(:,:,pl);
@@ -450,34 +459,34 @@ if ~isempty(jd)
 end
 
 sgtitle(['SCOPE! ----> fwhm : ' num2str(fwhm) ' it: ' num2str(it)]);
-ax = subplot(3,2,1,'Parent',FG);
+ax = subplot(3,2,1, 'Parent', FG);
 imagesc(ax, pic1');
-axis(ax,'image','xy','off');
+axis(ax, 'image','xy','off');
 
-ax = subplot(3,2,2,'Parent',FG);
+ax = subplot(3,2,2, 'Parent',FG);
 imagesc(ax, pic2');
-axis(ax,'image','xy','off');
+axis(ax, 'image','xy','off');
 
-ax = subplot(3,2,3,'Parent',FG);
-imagesc(ax,picu');
-axis(ax,'image','xy','off');
+ax = subplot(3,2,3, 'Parent',FG);
+imagesc(ax, picu');
+axis(ax, 'image','xy','off');
 colorbar(ax);
-title(ax,'Displacement');
+title(ax, 'Displacement');
 
-ax = subplot(3,2,4,'Parent',FG);
+ax = subplot(3,2,4, 'Parent',FG);
 imagesc(ax, (pic1-pic2)');
-axis(ax,'image','xy','off');
+axis(ax, 'image','xy','off');
 colorbar(ax);
 title(ax,'Difference');
 
 if ~isempty(g)
-    g   = reshape(g,size(u));
+    g   = reshape(g, size(u));
     pic = g(:,:,pl);
-    ax  = subplot(3,2,5,'Parent',FG);
+    ax  = subplot(3,2,5, 'Parent',FG);
     imagesc(ax, pic');
-    axis(ax,'image','xy','off');
+    axis(ax, 'image','xy','off');
     colorbar(ax);
-    title(ax,'1st derivatives');
+    title(ax, '1st derivatives');
 end
 
 drawnow
@@ -495,14 +504,14 @@ function L = regop(d, vx, reg, bnd)
     Ix = idop(d(1));
     Iy = idop(d(2));
     Iz = idop(d(3));
-    Dx = diffop(d(1),vx(1),bnd(1));
-    Dy = diffop(d(2),vx(2),bnd(2));
-    Dz = diffop(d(3),vx(3),bnd(3));
-    L  = [kron(kron(Iz,Iy),Dx);
-          kron(kron(Iz,Dy),Ix);
-          kron(kron(Dz,Iy),Ix)];
+    Dx = diffop(d(1), vx(1), bnd(1));
+    Dy = diffop(d(2), vx(2), bnd(2));
+    Dz = diffop(d(3), vx(3), bnd(3));
+    L  = [kron(kron(Iz, Iy), Dx);
+          kron(kron(Iz, Dy), Ix);
+          kron(kron(Dz, Iy), Ix)];
     L  = L'*L;
-    L  = reg(1)*kron(kron(Iz,Iy),Ix) + reg(2)*L + reg(3)*(L'*L);
+    L  = reg(1)*kron(kron(Iz, Iy), Ix) + reg(2)*L + reg(3)*(L'*L);
 end
 
 % ===========================================================================
@@ -512,14 +521,14 @@ function D = diffop(d, vx, bc)
     if nargin<3, bc = 0; end
     if nargin<2, vx = 1; end
     if d>=2
-        D = (sparse(1:d,1:d,-1,d,d) + sparse(1:d,[2:d 1],1,d,d))/vx;
+        D = (sparse(1:d, 1:d, -1, d, d) + sparse(1:d, [2:d 1], 1, d, d))/vx;
         switch bc
         case 0
         case 1
             D(end,:) = 0;
         end
     else
-        D = sparse([],[],[],d,d);
+        D = sparse([], [], [], d, d);
     end
 end
 
@@ -527,7 +536,7 @@ end
 % %==========================================================================
 function I = idop(d)
 % Sparse identity transform
-    I  = sparse(1:d,1:d,1,d,d);
+    I  = sparse(1:d, 1:d, 1, d, d);
 end
 
 % ===========================================================================
@@ -536,20 +545,20 @@ function id = identity2(d)
 % Identity transform (alternative to concatenating outputs from ndgrid).
     d  = [d(:)' 1 1];
     d  = d(1:3);
-    ix = ones(d(1),1,'single');
-    iy = ones(d(2),1,'single');
-    iz = ones(d(3),1,'single');
+    ix = ones(d(1), 1, 'single');
+    iy = ones(d(2), 1, 'single');
+    iz = ones(d(3), 1, 'single');
     rx = (single(1):single(d(1)))';
     ry = (single(1):single(d(2)))';
     rz = (single(1):single(d(3)))';
-    id = reshape([kron(iz,kron(iy,rx))...
-                  kron(iz,kron(ry,ix))...
-                  kron(rz,kron(iy,ix))],[d 3]);
+    id = reshape([kron(iz, kron(iy, rx))...
+                  kron(iz, kron(ry, ix))...
+                  kron(rz, kron(iy, ix))], [d 3]);
 end
 
 % ===========================================================================
 % %==========================================================================
-function Fi = filter(d,vx,prm,c)
+function Fi = filter(d, vx, prm, c)
 % Generate a Fourier transform of the Greens function
 % for use as a preconditioner in the conjugate gradient
 % solver. Note that the preconditioner involves DCTs, rather
@@ -558,14 +567,17 @@ function Fi = filter(d,vx,prm,c)
     if nargin>=2
       if nargin<4, c = 0.1; end
         bnd = spm_diffeo('bound');
-        spm_diffeo('bound',0)
-        d2  = d;
-        d2(d2>1) = d2(d2>1)*2;
-        l = spm_diffeo('kernel',d2(1:3),[vx prm 0 0])/vx(2);
+        spm_diffeo('bound', 0)
+        d2  = [d 1];
+        d2  = d2(1:3);
+        d2(d2>1 & [1 0 1]) = d2(d2>1 & [1 0 1])*2;
+       %d2  = d;
+       %d2(d2>1) = d2(d2>1)*2;
+        l = spm_diffeo('kernel', d2(1:3), [vx prm 0 0])/vx(2);
         l(1,1,1) = l(1,1,1) + c;
         F = real(fftn(double(l)));
         F = 1./F(1:d(1),1:d(2),1:d(3));
-        spm_diffeo('bound',bnd);
+        spm_diffeo('bound', bnd);
     end
     Fi = F;
 end
@@ -577,7 +589,8 @@ function v = precon(u)
 % the "Hilbert gradient" in Beg's LDDMM paper.
     F   = filter;
     fun = spm_dctdst;
-    v   = fun.idct2n(fun.dct2n(reshape(u,size(F))).*F);
+   %v   = fun.idct2n(fun.dct2n(reshape(u, size(F))).*F);
+    v   = fun.idct2n(real(ifft(fft(fun.dct2n(reshape(u, size(F)), [1 3]), [], 2).*F, [], 2)), [1 3]);
     v   = v(:);
 end
 
