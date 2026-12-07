@@ -271,7 +271,7 @@ if numel(P) > 2 && quality<1
     det0  = det(Alpha);
     det1  = det0;
     spm_plot_convergence('Set',det1/det0);
-    while det1/det0 > quality
+    while det1/det0 > quality  && size(A0,1) > 128
         dets = zeros(size(A0,1),1);
         for i=1:size(A0,1)
             tmp     = [A0(i,:) b(i)];
@@ -403,7 +403,7 @@ for i=1:numel(P)
             pss0 = ss;
         else
             %fprintf(' %g',abs(pss-ss)/pss0)
-            if (pss-ss)/pss0 < 1e-7
+            if abs(pss-ss)/pss0 < 1e-7
                 break
             end
         end
