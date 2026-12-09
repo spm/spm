@@ -157,6 +157,11 @@ if ~template
     Native = gifti(mri_face);
 else
     Native = gifti(S.headfile);
+    
+    while size(Native.vertices,1) > 500000
+        reduction_factor = 0.5;
+        Native = gifti(reducepatch(export(Native, 'patch'), reduction_factor));
+    end
 
     % Select fiducials if not provided
     if ~isfield(S, 'fiducials') || isempty(S.fiducials)
@@ -405,6 +410,7 @@ S.D.inv{1}.datareg(1).modality = 'MEG';
 %-  save new meshes
 %--------------------------------------------------------------------------
 if template
+    temp2sens= inv(sens2temp);
     tbrain = spm_mesh_transform(brain,temp2sens);
     save(tbrain, fullfile(path(S.D),['y_','cortex_5124.surf.gii']));
     S.D.inv{1}.mesh.tess_ctx = fullfile(path(S.D),['y_','cortex_5124.surf.gii']);
