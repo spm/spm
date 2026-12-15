@@ -1299,7 +1299,7 @@ if isfield(D,'inv') && ~isempty(D.inv) && isfield(D.inv{end},'datareg')
     for i = 1:numel(D.inv{end}.datareg)
         dr = D.inv{end}.datareg(i);
         if isequal(dr.modality,modality)
-            pos3d = spm_eeg_inv_transform_points(dr.toMNI,dr.sensors.pnt);
+            pos3d = spm_eeg_inv_transform_points(dr.toMNI,dr.sensors.chanpos);
         end
     end
     figname = ['Coregistred ',modality,' sensor positions'];
