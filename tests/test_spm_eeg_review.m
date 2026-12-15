@@ -1189,6 +1189,18 @@ testCase.verifyEqual(get(p(1),'FaceVertexCData'), J(:,t), 'AbsTol', 1e-6,...
     'Trial 2 should show the source estimate of its condition.');
 end
 
+function test_source_mesh_is_not_hidden(testCase)
+% The cortical mesh is drawn in the panel of the source tab: axes that
+% are children of the figure itself are hidden behind the panel.
+D = testCase.makeData('single', 'inv', 1);
+spm_eeg_review(D, 7);
+p = findobj(testCase.fig, 'Type', 'patch', 'Tag', 'plotEEG');
+testCase.verifyNotEmpty(p, 'The source tab should show the mesh.');
+ax = ancestor(p(1), 'axes');
+testCase.verifyEqual(get(get(ax, 'Parent'), 'Type'), 'uipanel',...
+    'The mesh axes should be in the source tab panel.');
+end
+
 function test_source_without_inv(testCase)
 % A message is shown when there is no imaging inversion.
 D = testCase.makeData('single');

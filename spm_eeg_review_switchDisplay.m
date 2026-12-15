@@ -312,6 +312,13 @@ if ~~D.PSD.source.VIZU.current
     % set graphical object visible
     set(D.PSD.handles.mesh,'visible','on')
     set(D.PSD.handles.colorbar,'visible','on')
+    % keep the colour bar within the height of the mesh axes (it would
+    % otherwise cover the time slider below)
+    drawnow
+    pa = get(D.PSD.handles.axes,'position');
+    pc = get(D.PSD.handles.colorbar,'position');
+    set(D.PSD.handles.colorbar,...
+        'position',[pc(1) pa(2)+0.15*pa(4) pc(3) 0.7*pa(4)]);
     set(D.PSD.handles.axes2,'visible','on')
     set(D.PSD.source.VIZU.lineTime,'visible','on')
     set(D.PSD.source.VIZU.plotTC,'visible','on')
