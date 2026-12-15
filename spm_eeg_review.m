@@ -10,7 +10,7 @@ function spm_eeg_review(D,flag,inv)
 %__________________________________________________________________________
 
 % Jean Daunizeau
-% Copyright (C) 2008-2022 Wellcome Centre for Human Neuroimaging
+% Copyright (C) 2008-2026 Department of Imaging Neuroscience
 
 
 if nargin == 0
@@ -20,18 +20,26 @@ if nargin == 0
 end
 
 %-- Initialize SPM figure
+% (clearing it closes a reviewer already open, which offers to save its
+% unsaved changes)
 D.PSD.handles.hfig = spm_figure('GetWin','Graphics');
 spm_clf(D.PSD.handles.hfig);
+if isappdata(D.PSD.handles.hfig,'reviewUndo')
+    rmappdata(D.PSD.handles.hfig,'reviewUndo');
+end
 % Get default SPM graphics options --> revert back to defaults
 D.PSD.SPMdefaults.col = get(D.PSD.handles.hfig,'colormap');
 D.PSD.SPMdefaults.renderer = get(D.PSD.handles.hfig,'renderer');
 
 %-- Create default userdata structure
-try
+if nargin < 2 || isempty(flag) || ~ismember(flag,1:7)
+    flag = 6;                         % info tab
+end
+if nargin > 2
     D.PSD.source.VIZU.current = inv;
 end
 [D] = PSD_initUD(D);
-if ~strcmp(transformtype(D),'time') % 
+if ~strcmp(transformtype(D),'time') %
     D.PSD.type = 'epoched';
     D.PSD.trials.current = 1;
     D.PSD.VIZU.type = 2;
@@ -46,11 +54,7 @@ callbacks = {'spm_eeg_review_callbacks(''visu'',''main'',''eeg'')',...
     'spm_eeg_review_callbacks(''visu'',''main'',''other'')',...
     'spm_eeg_review_callbacks(''visu'',''main'',''info'')',...
     'spm_eeg_review_callbacks(''visu'',''main'',''source'')'};
-try
-    [h] = spm_uitab(D.PSD.handles.hfig,labels,callbacks,[],flag);
-catch
-    [h] = spm_uitab(D.PSD.handles.hfig,labels,callbacks,[],6);
-end
+[h] = spm_uitab(D.PSD.handles.hfig,labels,callbacks,[],flag);
 D.PSD.handles.tabs = h;
 
 % Add prepare and SAVE buttons
@@ -60,55 +64,85 @@ D = spm_eeg_review_uis(D,object);
 set(D.PSD.handles.BUTTONS.pop1,...
     'deletefcn',@back2defaults)
 
+%-- Keyboard and mouse wheel navigation, and title for unsaved changes
+if ~isappdata(D.PSD.handles.hfig,'reviewFigureName')
+    setappdata(D.PSD.handles.hfig,'reviewFigureName',...
+        get(D.PSD.handles.hfig,'Name'));
+end
+set(D.PSD.handles.hfig,...
+    'WindowKeyPressFcn',@(h,evt) spm_eeg_review_callbacks('key',evt),...
+    'WindowScrollWheelFcn',@(h,evt) spm_eeg_review_callbacks('wheel',evt));
+
 %-- Attach userdata to SPM graphics window
 Dtmp = rmfield(D,'PSD');
 D.PSD.D0 = Dtmp;
-%CP, some how, removing and adding a field in the object doesn't work directly...
 set(D.PSD.handles.hfig,...
     'units','normalized',...
     'color',[1 1 1],...
     'userdata',D);
 
-try
-    if ismac
-        set(D.PSD.handles.hfig,'renderer','zbuffer');
-    else
-        set(D.PSD.handles.hfig,'renderer','OpenGL');
-    end
-catch
-    set(D.PSD.handles.hfig,'renderer','OpenGL');
-end
+set(D.PSD.handles.hfig,'renderer','opengl');
 
+tabs = {'eeg','meg','megplanar','megcomb','other','info','source'};
 try
-    switch flag
-        case 1
-            spm_eeg_review_callbacks('visu','main','eeg')
-        case 2
-            spm_eeg_review_callbacks('visu','main','meg')
-        case 3
-            spm_eeg_review_callbacks('visu','main','megplanar')
-        case 4
-            spm_eeg_review_callbacks('visu','main','megcomb')
-        case 5
-            spm_eeg_review_callbacks('visu','main','other')
-        case 6
-            spm_eeg_review_callbacks('visu','main','info')
-        case 7
-            spm_eeg_review_callbacks('visu','main','source')
-    end
-catch
-    % Initialize display on 'info'
+    spm_eeg_review_callbacks('visu','main',tabs{flag})
+catch err
+    % show the info tab instead, and say why
+    warning('spm_eeg_review:display',...
+        'Could not show the %s tab (%s): showing the info tab.',...
+        tabs{flag},err.message);
     spm_eeg_review_callbacks('visu','main','info')
 end
 
 
 %% Revert graphical properties of SPM figure back to normal
-function back2defaults(e1,e2)
+function back2defaults(~,~)
+% Run when the reviewer is closed (its window is cleared or closed)
 hf = spm_figure('FindWin','Graphics');
 D = get(hf,'userdata');
-try
-    set(D.PSD.handles.hfig,'colormap',D.PSD.SPMdefaults.col);
-    set(D.PSD.handles.hfig,'renderer',D.PSD.SPMdefaults.renderer);
+askToSave(D);
+if isappdata(hf,'reviewUndo')
+    rmappdata(hf,'reviewUndo');
+end
+set(hf,'WindowKeyPressFcn','','WindowScrollWheelFcn','');
+if isappdata(hf,'reviewFigureName')
+    set(hf,'Name',getappdata(hf,'reviewFigureName'));
+    rmappdata(hf,'reviewFigureName');
+end
+if isa(D,'meeg') && isfield(D,'PSD') && isstruct(D.PSD) && ...
+        isfield(D.PSD,'SPMdefaults')
+    set(hf,'colormap',D.PSD.SPMdefaults.col);
+    set(hf,'renderer',D.PSD.SPMdefaults.renderer);
+end
+
+
+%% Offer to save unsaved changes when the reviewer closes
+function askToSave(D)
+% The question is not asked in MATLAB sessions started with -batch, where
+% no one could answer it, unless the appdata 'spm_eeg_review_prompt' of
+% the root object is set (as the tests do). It is not asked either when
+% the reviewer reopens itself with its changes (appdata
+% 'reviewNoSavePrompt' of the Graphics window, set by the OK button of
+% "Prepare SPM file").
+hf = spm_figure('FindWin','Graphics');
+if isappdata(hf,'reviewNoSavePrompt')
+    rmappdata(hf,'reviewNoSavePrompt');
+    return
+end
+if ~isa(D,'meeg') || ~isfield(D,'PSD') || ~isstruct(D.PSD) || ...
+        ~isfield(D.PSD,'D0')
+    return
+end
+if isequal(history(rmfield(D,'PSD'),1,2,3), history(D.PSD.D0,1,2,3))
+    return
+end
+if batchStartupOptionUsed && ~isappdata(groot,'spm_eeg_review_prompt')
+    return
+end
+a = questdlg(['The data reviewed have changes that are not saved. ',...
+    'Save them to ',fname(D),'?'],'M/EEG review','Save','Discard','Save');
+if strcmp(a,'Save')
+    save(rmfield(D,'PSD'));
 end
 
 
@@ -124,9 +158,9 @@ D.PSD.VIZU.fromTab = [];
 
 %-- Initialize trials info --%
 switch D.type
-    
+
     %------ before epoching -----%
-    
+
     case 'continuous'
         D.PSD.type = 'continuous';
         if ntrials(D) && ~isempty(events(D,1))
@@ -149,12 +183,11 @@ switch D.type
                     Events(i).type = num2str(Events(i).type);
                 end
             end
-            %D = events(D,1,Events);
         end
         D.PSD.VIZU.type = 1;
-        
+
         %------ after epoching -----%
-        
+
     case 'single'
         D.PSD.type = 'epoched';
         nTrials = D.ntrials;
@@ -193,47 +226,17 @@ D.PSD.MEG.I  = sort(indchantype(D,'MEG'));
 D.PSD.MEGPLANAR.I  = indchantype(D,'MEGPLANAR');
 D.PSD.MEGCOMB.I  = indchantype(D,'MEGCOMB');
 D.PSD.other.I = setdiff(1:nc, ...
-    [D.PSD.EEG.I(:);D.PSD.MEG.I(:);D.PSD.MEGPLANAR.I(:);D.PSD.MEGCOMB.I(:)]);
+    [D.PSD.EEG.I(:);D.PSD.MEG.I(:);D.PSD.MEGPLANAR.I(:);...
+    D.PSD.MEGCOMB.I(:)]);
 %-- Get basic display variables (data range, offset,...)
-if ~isempty(D.PSD.EEG.I)
-    set(D.PSD.handles.hfig,'userdata',D);
-    figure(D.PSD.handles.hfig)
-    [out] = spm_eeg_review_callbacks('get','VIZU',D.PSD.EEG.I);
-    D.PSD.EEG.VIZU = out;
-else
-    D.PSD.EEG.VIZU = [];
-end
-if ~isempty(D.PSD.MEG.I)
-    set(D.PSD.handles.hfig,'userdata',D);
-    figure(D.PSD.handles.hfig)
-    [out] = spm_eeg_review_callbacks('get','VIZU',D.PSD.MEG.I);
-    D.PSD.MEG.VIZU = out;
-else
-    D.PSD.MEG.VIZU = [];
-end
-if ~isempty(D.PSD.MEGPLANAR.I)
-    set(D.PSD.handles.hfig,'userdata',D);
-    figure(D.PSD.handles.hfig)
-    [out] = spm_eeg_review_callbacks('get','VIZU',D.PSD.MEGPLANAR.I);
-    D.PSD.MEGPLANAR.VIZU = out;
-else
-    D.PSD.MEGPLANAR.VIZU = [];
-end
-if ~isempty(D.PSD.MEGCOMB.I)
-    set(D.PSD.handles.hfig,'userdata',D);
-    figure(D.PSD.handles.hfig)
-    [out] = spm_eeg_review_callbacks('get','VIZU',D.PSD.MEGCOMB.I);
-    D.PSD.MEGCOMB.VIZU = out;
-else
-    D.PSD.MEGCOMB.VIZU = [];
-end
-if ~isempty(D.PSD.other.I)
-    set(D.PSD.handles.hfig,'userdata',D);
-    figure(D.PSD.handles.hfig)
-    [out] = spm_eeg_review_callbacks('get','VIZU',D.PSD.other.I);
-    D.PSD.other.VIZU = out;
-else
-    D.PSD.other.VIZU = [];
+for f = {'EEG','MEG','MEGPLANAR','MEGCOMB','other'}
+    if isempty(D.PSD.(f{1}).I)
+        D.PSD.(f{1}).VIZU = [];
+    else
+        set(D.PSD.handles.hfig,'userdata',D);
+        D.PSD.(f{1}).VIZU = spm_eeg_review_callbacks('get','VIZU',...
+            D.PSD.(f{1}).I);
+    end
 end
 
 
@@ -273,12 +276,12 @@ if isfield(D,'inv') && ~isempty(D.inv)
                 ID(i) = nan;
             end
             labels{i} = [D.inv{isInv(i)}.comment{1}];
-            callbacks{i} = ['spm_eeg_review_callbacks(''visu'',''inv'',',num2str(i),')'];
-            try
+            callbacks{i} = sprintf(...
+                'spm_eeg_review_callbacks(''visu'',''inv'',%d)',i);
+            if isfield(D.inv{isInv(i)}.inverse,'F') && ...
+                    isfield(D.inv{isInv(i)}.inverse,'pst')
                 F(i) = D.inv{isInv(i)}.inverse.F;
-                pst = [pst;D.inv{isInv(i)}.inverse.pst(:)];
-            catch
-                continue
+                pst = [pst;D.inv{isInv(i)}.inverse.pst(:)]; %#ok<AGROW>
             end
         end
         if isempty(pst)
@@ -291,11 +294,9 @@ else
     Ninv = 0;
 end
 if Ninv >= 1
-    try
-        if D.PSD.source.VIZU.current > Ninv
-            D.PSD.source.VIZU.current = 1;
-        end
-    catch
+    if ~isfield(D.PSD,'source') || ~isfield(D.PSD.source,'VIZU') || ...
+            ~isfield(D.PSD.source.VIZU,'current') || ...
+            D.PSD.source.VIZU.current > Ninv
         D.PSD.source.VIZU.current = 1;
     end
     D.PSD.source.VIZU.isInv = isInv;

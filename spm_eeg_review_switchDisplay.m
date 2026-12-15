@@ -3,47 +3,41 @@ function [D] = spm_eeg_review_switchDisplay(D)
 %__________________________________________________________________________
 
 % Jean Daunizeau
-% Copyright (C) 2008-2022 Wellcome Centre for Human Neuroimaging
+% Copyright (C) 2008-2026 Department of Imaging Neuroscience
 
 
-try % only if already displayed stuffs
-    handles = rmfield(D.PSD.handles,'PLOT');
-    D.PSD.handles = handles;
+if isfield(D.PSD.handles,'PLOT')    % only if already displayed
+    D.PSD.handles = rmfield(D.PSD.handles,'PLOT');
 end
 
 
 switch D.PSD.VIZU.modality
 
     case 'source'
-        delete(findobj('tag','plotEEG'));
+        delete(findobj(D.PSD.handles.hfig,'tag','plotEEG'));
         [D] = visuRecon(D);
 
     case 'info'
-        
+
         [D] = DataInfo(D);
         set(D.PSD.handles.hfig,'userdata',D)
 
     otherwise % plot data (EEG/MEG/OTHER)
 
-        try
-            y = D(:,D.PSD.VIZU.xlim(1):D.PSD.VIZU.xlim(2));
-            % ! accelerates memory mapping reading
-        catch
+        xl = D.PSD.VIZU.xlim;
+        if numel(xl) ~= 2 || xl(1) < 1 || xl(2) > D.nsamples || ...
+                xl(1) >= xl(2)
             D.PSD.VIZU.xlim = [1,min([5e2,D.nsamples])];
         end
         switch  D.PSD.VIZU.type
 
             case 1
-                delete(findobj('tag','plotEEG'))
+                delete(findobj(D.PSD.handles.hfig,'tag','plotEEG'))
                 [D] = standardData(D);
-                cameratoolbar('resetcamera')
-                try cameratoolbar('close'); end
 
             case 2
-                delete(findobj('tag','plotEEG'))
+                delete(findobj(D.PSD.handles.hfig,'tag','plotEEG'))
                 [D] = scalpData(D);
-                cameratoolbar('resetcamera')
-                try cameratoolbar('close'); end
 
         end
 
@@ -55,24 +49,11 @@ end
 %==========================================================================
 function [D] = standardData(D)
 
-% POS = get(D.PSD.handles.hfig,'position');
-
-switch D.PSD.VIZU.modality
-    case 'eeg'
-        I = D.PSD.EEG.I;
-        scb = 6;
-    case 'meg'
-        I = D.PSD.MEG.I;
-        scb = 6;
-    case 'megplanar'
-        I = D.PSD.MEGPLANAR.I;
-        scb = 6;    
-    case 'megcomb'
-        I = D.PSD.MEGCOMB.I;
-        scb = 6;    
-    case 'other'
-        I = D.PSD.other.I;
-        scb = [];  % no scalp interpolation button
+I = D.PSD.(modalityField(D.PSD.VIZU.modality)).I;
+if strcmp(D.PSD.VIZU.modality,'other')
+    scb = [];   % no scalp interpolation button
+else
+    scb = 6;
 end
 
 if isempty(I)
@@ -85,34 +66,23 @@ if isempty(I)
 
 else
 
-    if ~(strcmp(transformtype(D),'time') || D.nsamples == 1)
+    % (time-frequency data are only shown in the scalp display)
+    D.PSD.VIZU.type = 1;
 
-        uicontrol('style','text',...
-            'units','normalized','Position',[0.14 0.84 0.7 0.04],...
-            'string','Not for time-frequency data !',...
-            'BackgroundColor',0.95*[1 1 1],...
-            'tag','plotEEG')
-
-    else
-
-        D.PSD.VIZU.type = 1;
-
-        % add buttons
-        object.type = 'buttons';
-        object.options.multSelect = 0;
-        object.list = [2;3;4;5;scb];
-        switch D.PSD.type
-            case 'continuous'
-                object.list = [object.list;9];
-            case 'epoched'
-                object.list = [object.list;7;11];
-                if strcmp(D.type,'single')
-                    object.list = [object.list;13];
-                end
-        end
-        D = spm_eeg_review_uis(D,object);
-
+    % add buttons
+    object.type = 'buttons';
+    object.options.multSelect = 0;
+    object.list = [2;3;4;5;scb];
+    switch D.PSD.type
+        case 'continuous'
+            object.list = [object.list;9];
+        case 'epoched'
+            object.list = [object.list;7;11];
+            if strcmp(D.type,'single')
+                object.list = [object.list;13];
+            end
     end
+    D = spm_eeg_review_uis(D,object);
 
 end
 
@@ -122,20 +92,7 @@ end
 %==========================================================================
 function [D] = scalpData(D)
 
-% POS = get(D.PSD.handles.hfig,'position');
-
-switch D.PSD.VIZU.modality
-    case 'eeg'
-        I = D.PSD.EEG.I;
-    case 'meg'
-        I = D.PSD.MEG.I;
-    case 'megplanar'
-        I = D.PSD.MEGPLANAR.I;    
-    case 'megcomb'
-        I = D.PSD.MEGCOMB.I;    
-    case 'other'
-        I = D.PSD.other.I;
-end
+I = D.PSD.(modalityField(D.PSD.VIZU.modality)).I;
 
 if isempty(I)
 
@@ -161,7 +118,7 @@ else
         % add buttons
         object.type = 'buttons';
         object.list = [5;7];
-        if strcmp(transformtype(D),'time') || D.nsamples==1 
+        if strcmp(transformtype(D),'time') || D.nsamples==1
             object.options.multSelect = 1;
             object.list = [object.list;4;6;11];
         else
@@ -173,23 +130,7 @@ else
         D = spm_eeg_review_uis(D,object);
 
         % add axes (!!give channels!!)
-        switch D.PSD.VIZU.modality
-            case 'eeg'
-                I = D.PSD.EEG.I;
-                ylim = D.PSD.EEG.VIZU.ylim;
-            case 'meg'
-                I = D.PSD.MEG.I;
-                ylim = D.PSD.MEG.VIZU.ylim;
-            case 'megplanar'
-                I = D.PSD.MEGPLANAR.I;
-                ylim = D.PSD.MEGPLANAR.VIZU.ylim;
-            case 'megcomb'
-                I = D.PSD.MEGCOMB.I;
-                ylim = D.PSD.MEGCOMB.VIZU.ylim;
-            case 'other'
-                I = D.PSD.other.I;
-                ylim = D.PSD.other.VIZU.ylim;
-        end
+        ylim = D.PSD.(modalityField(D.PSD.VIZU.modality)).VIZU.ylim;
         object.type = 'axes';
         object.what = 'scalp';
         object.options.channelPlot = I;
@@ -205,10 +146,9 @@ end
 % RENDERING OF INVERSE SOLUTIONS
 %==========================================================================
 function [D] = visuRecon(D)
-POS = get(D.PSD.handles.hfig,'position');
 
 if ~~D.PSD.source.VIZU.current
-    
+
     isInv = D.PSD.source.VIZU.isInv;
     Ninv = length(isInv);
     if D.PSD.source.VIZU.current > Ninv
@@ -229,7 +169,8 @@ if ~~D.PSD.source.VIZU.current
     trN = D.PSD.trials.current(1);
     model = D.inv{invN}.inverse;
     D.PSD.source.VIZU.J = zeros(model.Nd,size(model.T,1));
-    D.PSD.source.VIZU.J(model.Is,:) = model.J{trN}*model.T';
+    c = conditionIndex(D,model,trN);
+    D.PSD.source.VIZU.J(model.Is,:) = model.J{c}*model.T';
     D.PSD.source.VIZU.miJ = min(min(D.PSD.source.VIZU.J));
     D.PSD.source.VIZU.maJ = max(max(D.PSD.source.VIZU.J));
 
@@ -293,10 +234,10 @@ if ~~D.PSD.source.VIZU.current
     % add spheres if constrained inverse solution
     if isfield(model,'dipfit')...
             || ~isequal(model.xyz,zeros(1,3))
-        try
+        if isfield(model,'dipfit')
             xyz = model.dipfit.Lpos;
             radius = model.dipfit.radius;
-        catch
+        else
             xyz = model.xyz';
             radius = model.rad(1);
         end
@@ -326,14 +267,14 @@ if ~~D.PSD.source.VIZU.current
                 'color',0.5*[1 1 1],...
                 'visible','off');
             % Add virtual electrode
-            try
+            if isfield(D.PSD.source.VIZU,'ve')
                 ve = D.PSD.source.VIZU.ve;
-            catch
-                [mj,ve] = max(max(abs(J),[],2));
+            else
+                [~,ve] = max(max(abs(J),[],2));
                 D.PSD.source.VIZU.ve =ve;
             end
             Jve = J(D.PSD.source.VIZU.ve,:);
-            try
+            if isfield(model,'qC') && isfield(model,'qV')
                 qC  = model.qC(ve).*diag(model.qV)';
                 ci  = 1.64*sqrt(qC);
                 D.PSD.source.VIZU.pve2 = plot(D.PSD.handles.axes2,...
@@ -353,7 +294,7 @@ if ~~D.PSD.source.VIZU.current
         'ydata',[miJ;maJ],...
         'visible','off');
     set(D.PSD.handles.axes2,...
-        'ylim',[miJ;maJ]);  
+        'ylim',[miJ;maJ]);
 
     % create buttons
     object.type = 'buttons';
@@ -367,7 +308,7 @@ if ~~D.PSD.source.VIZU.current
     object.type = 'text';
     object.what = 'source';
     D = spm_eeg_review_uis(D,object);
-    
+
     % set graphical object visible
     set(D.PSD.handles.mesh,'visible','on')
     set(D.PSD.handles.colorbar,'visible','on')
@@ -375,21 +316,23 @@ if ~~D.PSD.source.VIZU.current
     set(D.PSD.source.VIZU.lineTime,'visible','on')
     set(D.PSD.source.VIZU.plotTC,'visible','on')
     set(D.PSD.source.VIZU.pve,'visible','on')
-    try,set(D.PSD.handles.BMCplot,'visible','on'); end
-    try,set(D.PSD.handles.hbar,'visible','on'); end
-    try,set(D.PSD.handles.BMCcurrent,'visible','on'); end
-    try,set(D.PSD.handles.BMCpanel,'visible','on'); end
-    
+    for f = {'BMCplot','hbar','BMCcurrent','BMCpanel'}
+        if isfield(D.PSD.handles,...
+            f{1}) && all(isgraphics(D.PSD.handles.(f{1})))
+            set(D.PSD.handles.(f{1}),'visible','on');
+        end
+    end
+
 
     set(D.PSD.handles.hfig,'userdata',D)
-
 
 
 else
 
     uicontrol('style','text',...
         'units','normalized','Position',[0.14 0.84 0.7 0.04],...
-        'string','There is no (imaging) inverse source reconstruction in this data file !',...
+        'string',['There is no (imaging) inverse source ',...
+        'reconstruction in this data file !'],...
         'BackgroundColor',0.95*[1 1 1],...
         'tag','plotEEG')
     labels{1} = '1';
@@ -412,13 +355,13 @@ switch use_table
     case 'off'
 
         % delete graphical objects from other main tabs
-        delete(findobj('tag','plotEEG'));
+        delete(findobj(D.PSD.handles.hfig,'tag','plotEEG'));
         % create info text
         object.type = 'text';
         object.what = 'data';
         D = spm_eeg_review_uis(D,object);
-        
-        
+
+
         % add buttons
         object.type = 'buttons';
         object.list = [14,15];
@@ -431,36 +374,35 @@ switch use_table
 
     case 'on'
 
-        if isempty(D.PSD.VIZU.fromTab) || ~isequal(D.PSD.VIZU.fromTab,'info')
+        if isempty(D.PSD.VIZU.fromTab) || ~isequal(D.PSD.VIZU.fromTab,...
+            'info')
             % delete graphical objects from other main tabs
-            delete(findobj('tag','plotEEG'));
+            delete(findobj(D.PSD.handles.hfig,'tag','plotEEG'));
             % create info text
             object.type = 'text';
             object.what = 'data';
             D = spm_eeg_review_uis(D,object);
             % Create uitabs for channels and trials
-            try
-                D.PSD.VIZU.info;
-            catch
+            if ~isfield(D.PSD.VIZU,'info')
                 D.PSD.VIZU.info = 4;
             end
             labels = {'channels','trials','inv','history'};
-            callbacks = {'spm_eeg_review_callbacks(''visu'',''main'',''info'',1)',...,...
-                'spm_eeg_review_callbacks(''visu'',''main'',''info'',2)'...
-                'spm_eeg_review_callbacks(''visu'',''main'',''info'',3)',...
-                'spm_eeg_review_callbacks(''visu'',''main'',''info'',4)'};
-            [h] = spm_uitab(D.PSD.handles.tabs.hp,labels,callbacks,'plotEEG',D.PSD.VIZU.info,0.9);
+            cb = 'spm_eeg_review_callbacks(''visu'',''main'',''info'',%d)';
+            callbacks = arrayfun(@(k) sprintf(cb,k), 1:4, ...
+                'UniformOutput', false);
+            [h] = spm_uitab(D.PSD.handles.tabs.hp,labels,callbacks,...
+                'plotEEG',D.PSD.VIZU.info,0.9);
             D.PSD.handles.infoTabs = h;
 
         else
             % delete info table (if any)
-            try delete(D.PSD.handles.infoUItable);end
+            deleteHandles(D.PSD.handles,'infoUItable');
             % delete info message (if any)
-            try delete(D.PSD.handles.message);end
+            deleteHandles(D.PSD.handles,'message');
             % delete buttons if any
-            try delete(D.PSD.handles.BUTTONS.OKinfo);end
-            try delete(D.PSD.handles.BUTTONS.showSensors);end
-            try delete(D.PSD.handles.BUTTONS.saveHistory);end
+            deleteHandles(D.PSD.handles.BUTTONS,'OKinfo');
+            deleteHandles(D.PSD.handles.BUTTONS,'showSensors');
+            deleteHandles(D.PSD.handles.BUTTONS,'saveHistory');
         end
 
         % add table and buttons
@@ -479,13 +421,13 @@ switch use_table
                 if ~isempty(elec)
                     coor3D = [coor3D; elec.label(:)];
                 end
-                
+
                 if ~isempty(grad)
                     coor3D = [coor3D; grad.label(:)];
                 end
-                
+
                 have_pos_ind = spm_match_str(D.chanlabels, coor3D);
-                
+
                 for i=1:nc
                     table{i,1} = char(chanlabels(D,i));
                     table{i,2} = char(chantype(D,i));
@@ -494,7 +436,7 @@ switch use_table
                     else
                         table{i,3} = 'no';
                     end
-                    
+
                     if any(i == have_pos_ind)
                         table{i,4} = 'yes';
                     else
@@ -509,19 +451,15 @@ switch use_table
                     'Position',[0.1 0.05 0.55 0.7],...
                     'Tag','plotEEG');
                 D.PSD.handles.infoUItable = ht;
-                D = spm_eeg_review_uis(D,object); % this adds the buttons
+                D = spm_eeg_review_uis(D,object); % adds the buttons
+                addBIDSMenu(ht);
 
             case 2 % trials info
                 object.list = [object.list;12];
                 ok = 1;
                 if strcmp(D.type,'continuous')
-                    try
-                        ne = length(events(D,1));
-                        if ne == 0
-                            ok = 0;
-                        end
-                    catch
-                        ne = 0;
+                    ne = numel(events(D,1));
+                    if ne == 0
                         ok = 0;
                     end
                     if ne > 0
@@ -540,7 +478,8 @@ switch use_table
                             table{i,6} = 'Undefined';
                             table{i,7} = num2str(trialonset(D,1));
                         end
-                        colnames = {'label','type','value','duration','time','bad','offset'};
+                        colnames = {'label','type','value','duration',...
+                            'time','bad','offset'};
                         ht = uitable('Data',table, 'ColumnName',colnames,...
                             'ColumnEditable',true,...
                             'Units','normalized',...
@@ -548,9 +487,12 @@ switch use_table
                             'Tag','plotEEG');
                     else
                         POS = get(D.PSD.handles.infoTabs.hp,'position');
-                        D.PSD.handles.message = uicontrol('style','text','units','normalized',...
-                            'Position',[0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
-                            'string','There is no event in this data file !',...
+                        D.PSD.handles.message = uicontrol('style',...
+                            'text','units','normalized',...
+                            'Position',...
+                            [0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
+                            'string',...
+                                'There is no event in this data file !',...
                             'BackgroundColor',0.95*[1 1 1],...
                             'tag','plotEEG');
                     end
@@ -565,9 +507,10 @@ switch use_table
                             if iscell(Events)
                                 Events = Events{1};
                             end
-                                
+
                             ne = length(Events);
-                            if ne == 0 || ((ne == 1) && isequal(Events(1).type, 'no events'))
+                            if ne == 0 || ((ne == 1) && ...
+                                    isequal(Events(1).type, 'no events'))
                                 table{i,2} = 'no events';
                                 table{i,3} = 'no events';
                                 table{i,4} = 'no events';
@@ -594,7 +537,8 @@ switch use_table
                             end
                             table{i,7} = num2str(trialonset(D,i));
                         end
-                        colnames = {'label','type','value','duration','time','bad','onset'};
+                        colnames = {'label','type','value','duration',...
+                            'time','bad','onset'};
                         ht = uitable('Data',table, 'ColumnName',colnames,...
                             'ColumnEditable',true,...
                             'Units','normalized',...
@@ -620,97 +564,43 @@ switch use_table
                 end
                 if ok
                     D.PSD.handles.infoUItable = ht;
-                    D = spm_eeg_review_uis(D,object); % this adds the buttons
+                    D = spm_eeg_review_uis(D,object); % adds the buttons
+                    if exist('ht','var') && isgraphics(ht)
+                        addEventBrowser(ht, D);
+                        addBIDSMenu(ht);
+                    end
                 end
 
             case 3 % inv info
 
                 object.list = [object.list;12];
                 isInv = D.PSD.source.VIZU.isInv;
-%                 isInv = 1:length(D.other.inv);
                 if numel(isInv) >= 1 %D.PSD.source.VIZU.current ~= 0
                     Ninv = length(isInv);
                     table = cell(Ninv,12);
                     for i=1:Ninv
-                        try
-                            table{i,1} = [D.inv{isInv(i)}.comment{1},' '];
-                        catch
-                            table{i,1} = ' ';
-                        end
-                        table{i,2} = [D.inv{isInv(i)}.date(1,:)];
-                        try
-                            table{i,3} = [D.inv{isInv(i)}.inverse.modality];
-                        catch
-                            try
-                                table{i,3} = [D.inv{isInv(i)}.modality];
-                            catch
-                                table{i,3} = '?';
-                            end
-                        end
-                        table{i,4} = [D.inv{isInv(i)}.method];
-                        try
-                            table{i,5} = [num2str(length(D.inv{isInv(i)}.inverse.Is))];
-                        catch
-                            try
-                                table{i,5} = [num2str(D.inv{isInv(i)}.inverse.n_dip)];
-                            catch
-                                table{i,5} = '?';
-                            end
-                        end
-                        try
-                            table{i,6} = [D.inv{isInv(i)}.inverse.type];
-                        catch
-                            table{i,6} = '?';
-                        end
-                        try
-                            table{i,7} = [num2str(floor(D.inv{isInv(i)}.inverse.woi(1))),...
-                                ' to ',num2str(floor(D.inv{isInv(i)}.inverse.woi(2))),' ms'];
-                        catch
-                            table{i,7} = [num2str(floor(D.inv{isInv(i)}.inverse.pst(1))),...
-                                ' to ',num2str(floor(D.inv{isInv(i)}.inverse.pst(end))),' ms'];
-                        end
-                        try
-                            if D.inv{isInv(i)}.inverse.Han
-                                han = 'yes';
-                            else
-                                han = 'no';
-                            end
-                            table{i,8} = [han];
-                        catch
-                            table{i,8} = ['?'];
-                        end
-                        try
-                            table{i,9} = [num2str(D.inv{isInv(i)}.inverse.lpf),...
-                                ' to ',num2str(D.inv{isInv(i)}.inverse.hpf), 'Hz'];
-                        catch
-                            table{i,9} = ['?'];
-                        end
-                        try
-                            table{i,10} = [num2str(size(D.inv{isInv(i)}.inverse.T,2))];
-                        catch
-                            table{i,10} = '?';
-                        end
-                        try
-                            table{i,11} = [num2str(D.inv{isInv(i)}.inverse.R2)];
-                        catch
-                            table{i,11} = '?';
-                        end
-                        table{i,12} = [num2str(sum(D.inv{isInv(i)}.inverse.F))];
+                        inv = D.inv{isInv(i)};
+                        table(i,:) = inversionRow(inv);
                     end
-                    colnames = {'label','date','modality','model','#dipoles','method',...
-                        'pst','hanning','band pass','#modes','%var','log[p(y|m)]'};
+                    colnames = {'label','date','modality','model',...
+                        '#dipoles','method',...
+                        'pst','hanning','band pass','#modes','%var',...
+                            'log[p(y|m)]'};
                     ht = uitable('Data',table, 'ColumnName',colnames,...
                         'ColumnEditable',true,...
                         'Units','normalized',...
                         'Position',[0.1 0.05 0.8 0.7],...
                         'Tag','plotEEG');
                     D.PSD.handles.infoUItable = ht;
-                    D = spm_eeg_review_uis(D,object); % this adds the buttons
+                    D = spm_eeg_review_uis(D,object); % adds the buttons
                 else
                     POS = get(D.PSD.handles.infoTabs.hp,'position');
-                    D.PSD.handles.message = uicontrol('style','text','units','normalized',...
-                        'Position',[0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
-                        'string','There is no source reconstruction in this data file !',...
+                    D.PSD.handles.message = uicontrol('style','text',...
+                        'units','normalized',...
+                        'Position',...
+                            [0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
+                        'string',['There is no source reconstruction ',...
+                        'in this data file !'],...
                         'BackgroundColor',0.95*[1 1 1],...
                         'tag','plotEEG');
 
@@ -719,10 +609,11 @@ switch use_table
 
             case 4 % history info
                 object.list = [object.list;15];
-                
+
                 table = spm_eeg_history(D);
                 if ~isempty(table)
-                    colnames = {'Process','function called','input file','output file'};
+                    colnames = {'Process','function called',...
+                        'input file','output file'};
                     ht = uitable('Data',table,'ColumnName',colnames,...
                         'Units','normalized',...
                         'ColumnEditable',false,...
@@ -731,20 +622,156 @@ switch use_table
                     D.PSD.handles.infoUItable = ht;
                 else
                     POS = get(D.PSD.handles.infoTabs.hp,'position');
-                    D.PSD.handles.message = uicontrol('style','text','units','normalized',...
-                        'Position',[0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
-                        'string','The history of this file is not available !',...
+                    D.PSD.handles.message = uicontrol('style','text',...
+                        'units','normalized',...
+                        'Position',...
+                            [0.14 0.84 0.7 0.04].*repmat(POS(3:4),1,2),...
+                        'string',...
+                        'The history of this file is not available !',...
                         'BackgroundColor',0.95*[1 1 1],...
                         'tag','plotEEG');
                 end
-                D = spm_eeg_review_uis(D,object); % this adds the buttons
+                D = spm_eeg_review_uis(D,object); % adds the buttons
 
         end
 
         % update data info if action called from 'info' tab...
-        if ~isempty(D.PSD.VIZU.fromTab) && isequal(D.PSD.VIZU.fromTab,'info')
+        if ~isempty(D.PSD.VIZU.fromTab) && isequal(D.PSD.VIZU.fromTab,...
+            'info')
             [str] = spm_eeg_review_callbacks('get','dataInfo');
             set(D.PSD.handles.infoText,'string',str)
         end
 
+end
+
+
+%% Index of the source estimate (J) of a trial
+function c = conditionIndex(D, model, trN)
+% J holds one estimate per condition inverted (model.trials), not per trial
+if isfield(model, 'trials') && ~isempty(model.trials)
+    labels = model.trials;
+else
+    labels = D.condlist;
+end
+c = find(strcmp(labels, conditions(D, trN)), 1);
+if isempty(c) || c > numel(model.J)
+    c = 1;
+end
+
+
+%==========================================================================
+% Event browser: right-click a row of the events/trials table to show it
+%==========================================================================
+function addEventBrowser(ht, D)
+% The row last clicked is kept in the table's appdata 'selectedRow'.
+if strcmp(D.PSD.type, 'continuous')
+    label = 'Show this event in the channel tab';
+else
+    label = 'Show this trial in the channel tab';
+end
+set(ht, 'CellSelectionCallback', @(h,evt) setappdata(h, 'selectedRow',...
+    unique(evt.Indices(:,1))));
+cmenu = uicontextmenu(ancestor(ht, 'figure'), 'Tag', 'plotEEG');
+uimenu(cmenu, 'Label', label, 'Tag', 'showEvent',...
+    'Callback', @(~,~) showSelectedRow(ht));
+set(ht, 'UIContextMenu', cmenu);
+
+function showSelectedRow(ht)
+row = getappdata(ht, 'selectedRow');
+if ~isempty(row)
+    spm_eeg_review_api('showevent', row(1));
+end
+
+
+%==========================================================================
+% BIDS export and import, from the right-click menu of the info tables
+%==========================================================================
+function addBIDSMenu(ht)
+cmenu = get(ht, 'UIContextMenu');
+if isempty(cmenu)
+    cmenu = uicontextmenu(ancestor(ht, 'figure'), 'Tag', 'plotEEG');
+    set(ht, 'UIContextMenu', cmenu);
+    sep = 'off';
+else
+    sep = 'on';
+end
+uimenu(cmenu, 'Label', 'Export events and channels to BIDS tsv...',...
+    'Separator', sep, 'Tag', 'exportBIDS', 'Callback', @(~,~) exportBIDS);
+uimenu(cmenu, 'Label',...
+    'Import events or channel status from BIDS tsv...',...
+    'Tag', 'importBIDS', 'Callback', @(~,~) importBIDS);
+
+function exportBIDS
+D = get(spm_figure('FindWin', 'Graphics'), 'userdata');
+[f, p] = uiputfile({'*_channels.tsv;*_events.tsv', 'BIDS tsv files'},...
+    'Export to BIDS (the _events/_channels suffix is added)',...
+    fullfile(D.path, spm_file(D.fname, 'basename')));
+if isequal(f, 0), return; end
+spm_eeg_review_api('exportbids', fullfile(p, f));
+
+function importBIDS
+D = get(spm_figure('FindWin', 'Graphics'), 'userdata');
+[f, p] = uigetfile({'*_events.tsv;*_channels.tsv', 'BIDS tsv files'},...
+    'Import from BIDS', D.path);
+if isequal(f, 0), return; end
+spm_eeg_review_api('importbids', fullfile(p, f));
+
+
+%==========================================================================
+% Field of D.PSD for the channels of a tab
+%==========================================================================
+function f = modalityField(modality)
+% 'eeg' -> 'EEG', 'meg' -> 'MEG', 'megplanar' -> 'MEGPLANAR',
+% 'megcomb' -> 'MEGCOMB', 'other' -> 'other'
+if strcmp(modality, 'other')
+    f = 'other';
+else
+    f = upper(modality);
+end
+
+
+%==========================================================================
+% One row of the inversions table ('?' for what is not known)
+%==========================================================================
+function row = inversionRow(inv)
+v = inv.inverse;
+row = repmat({'?'}, 1, 12);
+if isfield(inv,'comment'), row{1} = [inv.comment{1},' ']; end
+row{2} = inv.date(1,:);
+if isfield(v,'modality')
+    row{3} = strjoin(cellstr(v.modality),' ');
+elseif isfield(inv,'modality')
+    row{3} = strjoin(cellstr(inv.modality),' ');
+end
+row{4} = inv.method;
+if isfield(v,'Is')
+    row{5} = num2str(length(v.Is));
+elseif isfield(v,'n_dip')
+    row{5} = num2str(v.n_dip);
+end
+if isfield(v,'type'), row{6} = v.type; end
+if isfield(v,'woi')
+    w = v.woi([1 end]);
+else
+    w = v.pst([1 end]);
+end
+row{7} = [num2str(floor(w(1))),' to ',num2str(floor(w(2))),' ms'];
+if isfield(v,'Han')
+    if v.Han, row{8} = 'yes'; else, row{8} = 'no'; end
+end
+if isfield(v,'lpf') && isfield(v,'hpf')
+    row{9} = [num2str(v.lpf),' to ',num2str(v.hpf),'Hz'];
+end
+if isfield(v,'T'), row{10} = num2str(size(v.T,2)); end
+if isfield(v,'R2'), row{11} = num2str(v.R2); end
+row{12} = num2str(sum(v.F));
+
+
+%==========================================================================
+% Delete the graphics objects in field name of structure s, if any
+%==========================================================================
+function deleteHandles(s, name)
+if isfield(s, name)
+    h = s.(name);
+    delete(h(isgraphics(h)));
 end
