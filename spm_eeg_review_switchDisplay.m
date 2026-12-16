@@ -231,6 +231,11 @@ if ~~D.PSD.source.VIZU.current
     D.PSD.handles.colorbar = out.handles.hc;
     D.PSD.handles.BUTTONS.ct1 = out.handles.s1;
     D.PSD.handles.BUTTONS.ct2 = out.handles.s2;
+    % light the mesh from the viewpoint: spm_eeg_render places its light
+    % before the camera is set, inside the brain, which leaves the mesh
+    % dark and its colours hard to see
+    delete(findobj(D.PSD.handles.axes,'Type','light'));
+    camlight(D.PSD.handles.axes,'headlight','infinite');
     % add spheres if constrained inverse solution
     if isfield(model,'dipfit')...
             || ~isequal(model.xyz,zeros(1,3))

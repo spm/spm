@@ -1201,6 +1201,46 @@ testCase.verifyEqual(get(get(ax, 'Parent'), 'Type'), 'uipanel',...
     'The mesh axes should be in the source tab panel.');
 end
 
+function test_source_mesh_is_lit(testCase)
+% The mesh is lit from the viewpoint: a light inside the brain leaves the
+% mesh dark and its colours hard to see.
+D = testCase.makeData('single', 'inv', 1);
+spm_eeg_review(D, 7);
+p  = findobj(testCase.fig, 'Type', 'patch', 'Tag', 'plotEEG');
+ax = ancestor(p(1), 'axes');
+L  = findobj(ax, 'Type', 'light');
+testCase.verifyNumElements(L, 1, 'The mesh axes should have one light.');
+% a distant light, shining from the direction of the viewer
+testCase.verifyEqual(get(L, 'Style'), 'infinite');
+toLight  = get(L, 'Position');
+toCamera = get(ax, 'CameraPosition') - get(ax, 'CameraTarget');
+testCase.verifyGreaterThan(dot(toLight, toCamera)/...
+    (norm(toLight)*norm(toCamera)), 0.9,...
+    'The light should be on the side of the viewer.');
+end
+
+function test_source_slider_changes_picture(testCase)
+% Moving the time slider changes the colours seen on the mesh, and the
+% time line in the time course plot follows.
+D = testCase.makeData('single', 'inv', 1);
+spm_eeg_review(D, 7);
+p  = findobj(testCase.fig, 'Type', 'patch', 'Tag', 'plotEEG');
+ax = ancestor(p(1), 'axes');
+s  = testCase.slider;
+pst = D.inv{1}.inverse.pst;
+drawnow;
+F1 = getframe(ax);
+set(s, 'Value', pst(80));
+testCase.click(s);
+drawnow;
+F2 = getframe(ax);
+testCase.verifyFalse(isequal(F1.cdata, F2.cdata),...
+    'The mesh should look different at another time.');
+R = testCase.state;
+testCase.verifyEqual(get(R.PSD.source.VIZU.lineTime, 'XData'),...
+    pst([80 80]), 'AbsTol', 1e-6);
+end
+
 function test_source_without_inv(testCase)
 % A message is shown when there is no imaging inversion.
 D = testCase.makeData('single');
