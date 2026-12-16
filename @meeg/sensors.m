@@ -85,8 +85,14 @@ if  nargin < 3 && ~isempty(res) && ismember(lower(type), {'eeg', 'meg'}) && this
         sens = ft_apply_montage(sens, sensmontage, 'keepunused', keepunused);
         
         if strcmpi(type, 'MEG')
-            if isfield(sens, 'balance') && ~isequal(sens.balance.current, 'none')
-                balance = ft_apply_montage(getfield(sens.balance, sens.balance.current), sensmontage, 'keepunused', keepunused);
+            % The current balancing is a name, but some files store it
+            % in a cell ({} or {'custom'})
+            current = 'none';
+            if isfield(sens, 'balance') && isfield(sens.balance, 'current')
+                current = char(sens.balance.current);
+            end
+            if ~isempty(current) && ~strcmp(current, 'none') && isfield(sens.balance, current)
+                balance = ft_apply_montage(sens.balance.(current), sensmontage, 'keepunused', keepunused);
             else
                 balance = sensmontage;
             end
