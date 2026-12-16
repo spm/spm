@@ -1551,6 +1551,60 @@ testCase.verifyEqual(get(h(chan==1), 'YData'),...
     V.visu_scale*y(1,:) + V.offset(1), 'AbsTol', 1e-6);
 end
 
+%-Online montages
+%--------------------------------------------------------------------------
+
+function test_online_montage_traces(testCase)
+% With an online montage, the EEG tab shows the montaged channels: a
+% bipolar chain of the EEG channels, computed from the data on disk.
+D = testCase.makeData('continuous');
+D = test_spm_eeg_review.addMontage(D, 1);
+spm_eeg_review(D, 1);
+[h, chan] = testCase.traces;
+testCase.verifyEqual(sort(chan), 1:7);
+V = testCase.state.PSD.EEG.VIZU;
+testCase.verifyEqual(V.montage.clab, D.chanlabels(1:7));
+x  = get(h(1), 'XData');
+D0 = D.montage('switch', 0);
+y  = D0(1:8, x, 1);
+for i = [1 4 7]
+    expected = V.visu_scale*(y(i,:) - y(i+1,:)) + V.offset(i);
+    testCase.verifyEqual(get(h(chan==i), 'YData'), expected, 'AbsTol', 1e-6);
+end
+end
+
+function test_online_montage_all_tabs(testCase, flag)
+% Every tab opens, and every info sub-tab is shown, with an online
+% montage that keeps only the montaged channels.
+for kind = {'continuous', 'single', 'evoked'}
+    D = testCase.makeData(kind{1}, 'name', [kind{1} '_mont']);
+    D = test_spm_eeg_review.addMontage(D, 0);
+    spm_eeg_review(D, flag);
+    spm_eeg_review_api('tab', 'info');
+    for k = 1:4
+        spm_eeg_review_callbacks('visu', 'main', 'info', k);
+    end
+    spm_eeg_review_api('tab', 'eeg');
+    spm_eeg_review_api('display', 'scalp');
+    s = spm_eeg_review_api('state');
+    testCase.verifyEqual(s.tab, 'eeg');
+end
+end
+
+function test_online_montage_bad_channel_saved(testCase)
+% A bad channel marked on a montaged channel is saved with the montage,
+% and the montage stays switched on.
+D = testCase.makeData('single');
+D = test_spm_eeg_review.addMontage(D, 1);
+spm_eeg_review(D, 1);
+spm_eeg_review_api('badchannels', 2, 1);
+spm_eeg_review_api('save');
+D = spm_eeg_load(fullfile(D.path, D.fname));
+testCase.verifyEqual(D.montage('getindex'), 1);
+testCase.verifyEqual(D.badchannels, 2);
+testCase.verifyEqual(D.chanlabels(2), {'EEG002-EEG003'});
+end
+
 %-Undo, redo and unsaved changes
 %--------------------------------------------------------------------------
 
@@ -2314,6 +2368,20 @@ end % methods (Access = private)
 
 
 methods (Static, Access = private)
+
+function D = addMontage(D, keepothers)
+% Switch on an online montage: a bipolar chain of the 8 EEG channels
+% FORMAT D = test_spm_eeg_review.addMontage(D, keepothers)
+% keepothers    - keep (1) or discard (0) the channels not in the montage
+lab = D.chanlabels(D.indchantype('EEG'));
+mont.labelorg = lab(:);
+mont.labelnew = strcat(lab(1:7), '-', lab(2:8))';
+mont.tra      = [eye(7) zeros(7,1)] - [zeros(7,1) eye(7)];
+mont.name     = 'bipolar';
+S = struct('D', D, 'montage', mont, 'mode', 'switch',...
+    'keepothers', keepothers, 'updatehistory', 0);
+D = spm_eeg_montage(S);
+end
 
 function c = labels(prefix, n)
 % Channel labels <prefix>001, <prefix>002, ..., <prefix><n>

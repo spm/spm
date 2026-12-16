@@ -214,7 +214,10 @@ switch varargin{1}
                             D.PSD.VIZU.type = 1;
                         end
                     case 'scalp'
-                        D.PSD.VIZU.type = 2;
+                        % (continuous data: standard display only)
+                        if ~strcmp(D.PSD.type,'continuous')
+                            D.PSD.VIZU.type = 2;
+                        end
                 end
                 if hasStandardAxes(D)
                     D.PSD.VIZU.xlim = get(handles.axes,'xlim');
