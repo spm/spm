@@ -410,6 +410,17 @@ testCase.click(findobj(testCase.fig, 'String', 'SAVE'));
 testCase.verifyEqual(get(testCase.fig, 'Name'), name);
 end
 
+function test_no_unsaved_changes_with_nan(testCase)
+% A file holding NaN values (here in its inversion) is not reported as
+% changed when it is only opened: NaN is not equal to itself.
+D = testCase.makeData('single', 'inv', 1);
+D.inv{1}.inverse.R2 = NaN;
+save(D);
+spm_eeg_review(D, 7);
+testCase.verifyFalse(contains(get(testCase.fig, 'Name'), 'unsaved'));
+testCase.verifyFalse(spm_eeg_review_api('state').modified);
+end
+
 function test_zoom_toggle(testCase)
 % The zoom button switches zoom mode on and off.
 D = testCase.makeData('continuous');
@@ -1110,6 +1121,31 @@ testCase.selectTab('channels');
 nf = numel(findall(groot,'Type','figure'));
 testCase.click(testCase.button('Show sensors 3D positions'));
 testCase.verifyGreaterThan(numel(findall(groot,'Type','figure')), nf);
+end
+
+function test_show_coregistered_sensor_positions(testCase)
+% The 3D view shows the coregistered EEG sensors of the last inversion,
+% also when they are stored in the format of older SPM versions ('pnt'
+% instead of 'chanpos').
+for format = {'pnt', 'chanpos'}
+    D   = testCase.makeData('single', 'inv', 1, 'name', format{1});
+    lab = D.chanlabels(D.indchantype('EEG'));
+    pos = [(1:8)' 10*(1:8)' 100*ones(8,1)];
+    sens = struct(format{1}, pos, 'label', {lab(:)}, 'unit', 'mm');
+    D.inv{1}.datareg = struct('modality', 'EEG', 'toMNI', eye(4),...
+        'sensors', sens);
+    save(D);
+    spm_eeg_review(D);
+    testCase.selectTab('channels');
+    testCase.click(testCase.button('Show sensors 3D positions'));
+    f = findall(groot, 'Type', 'figure',...
+        'Name', 'Coregistred EEG sensor positions');
+    testCase.verifyNumElements(f, 1, format{1});
+    l = findobj(f, 'Type', 'line', 'Marker', '.');
+    testCase.verifyEqual([get(l,'XData')' get(l,'YData')' get(l,'ZData')'],...
+        pos, 'AbsTol', 1e-9, format{1});
+    delete(f);
+end
 end
 
 function test_info_tab_switching_keeps_one_table(testCase)

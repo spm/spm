@@ -228,7 +228,7 @@ s.badchannels = badchannels(D);
 s.badtrials   = badtrials(D);
 d0 = history(D.PSD.D0, 1, 2, 3);
 d1 = history(rmfield(D, 'PSD'), 1, 2, 3);
-s.modified = ~isequal(d0, d1);
+s.modified = ~isequaln(d0, d1);
 
 
 %==========================================================================

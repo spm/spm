@@ -164,7 +164,7 @@ switch varargin{1}
                 D = rmfield(D,{'PSD','D0'});
                 d1 = history(D,1,2,3); %reset history to []
                 d0 = history(D0,1,2,3);
-                if isequal(d1,d0)
+                if isequaln(d1,d0)
                     % The objects only differ by their history
                     % => remove last operation from modified object
                     hh = history(D);
@@ -1303,7 +1303,10 @@ if isfield(D,'inv') && ~isempty(D.inv) && isfield(D.inv{end},'datareg')
     for i = 1:numel(D.inv{end}.datareg)
         dr = D.inv{end}.datareg(i);
         if isequal(dr.modality,modality)
-            pos3d = spm_eeg_inv_transform_points(dr.toMNI,dr.sensors.chanpos);
+            % (files from older SPM versions store the sensors with
+            % 'pnt' instead of 'chanpos': bring them up to date)
+            sens  = ft_datatype_sens(dr.sensors);
+            pos3d = spm_eeg_inv_transform_points(dr.toMNI,sens.chanpos);
         end
     end
     figname = ['Coregistred ',modality,' sensor positions'];
@@ -1451,7 +1454,7 @@ d0 = history(D.PSD.D0,1,2,3); %reset history to []
 hf = D.PSD.handles.hfig;
 trackEdits(hf,d,d1);
 name = getappdata(hf,'reviewFigureName');
-if isequal(d1,d0)
+if isequaln(d1,d0)
     set(D.PSD.handles.BUTTONS.pop1,...
         'BackgroundColor',[0.8314 0.8157 0.7843])
     set(hf,'Name',name);
@@ -1473,7 +1476,7 @@ maxUndo = 100;
 st = getappdata(hf,'reviewUndo');
 if isempty(st)
     st = struct('last',d,'undo',{{}},'redo',{{}});
-elseif ~isequal(history(st.last,1,2,3),d1)
+elseif ~isequaln(history(st.last,1,2,3),d1)
     st.undo{end+1} = st.last;
     st.undo = st.undo(max(1,end-maxUndo+1):end);
     st.redo = {};

@@ -133,7 +133,7 @@ if ~isa(D,'meeg') || ~isfield(D,'PSD') || ~isstruct(D.PSD) || ...
         ~isfield(D.PSD,'D0')
     return
 end
-if isequal(history(rmfield(D,'PSD'),1,2,3), history(D.PSD.D0,1,2,3))
+if isequaln(history(rmfield(D,'PSD'),1,2,3), history(D.PSD.D0,1,2,3))
     return
 end
 if batchStartupOptionUsed && ~isappdata(groot,'spm_eeg_review_prompt')
