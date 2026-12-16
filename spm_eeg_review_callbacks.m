@@ -1125,6 +1125,7 @@ else  % source space
         set(VIZU.lineTime,'xdata',[gridTime;gridTime]);
         tex = VIZU.J(:,indTime);
         set(D.PSD.handles.mesh,'facevertexcdata',tex)
+        sourceClim(D.PSD.handles.axes,VIZU.J,model.pst,indTime);
         set(D.PSD.handles.BUTTONS.slider_step,'value',gridTime)
 
     else % no time line yet: another source recon is shown
@@ -1170,8 +1171,8 @@ else  % source space
         D.PSD.source.VIZU.maJ = max(max(D.PSD.source.VIZU.J));
         % modify mesh/texture and add spheres...
         tex = D.PSD.source.VIZU.J(:,indTime);
-        set(D.PSD.handles.axes,'CLim',...
-            [D.PSD.source.VIZU.miJ D.PSD.source.VIZU.maJ]);
+        sourceClim(D.PSD.handles.axes,D.PSD.source.VIZU.J,model.pst,...
+            indTime);
         set(D.PSD.handles.mesh,...
             'Vertices',D.inv{invN}.mesh.tess_mni.vert,...
             'Faces',D.inv{invN}.mesh.tess_mni.face,...
@@ -2269,3 +2270,30 @@ c = find(strcmp(labels, conditions(D, trN)), 1);
 if isempty(c) || c > numel(model.J)
     c = 1;
 end
+
+
+%==========================================================================
+% function sourceClim(ax,J,pst,indTime)
+%==========================================================================
+function sourceClim(ax,J,pst,indTime)
+% Colour scale of the cortical mesh
+% The scale is the range of the source estimate within +/-50 ms of the
+% time shown: the activity at that time stands out (a scale over all
+% times leaves most of the mesh at one colour), while the colours do not
+% flicker from one time sample to the next as they would with a scale
+% set at each time point.
+% ax      - axes of the mesh
+% J       - source estimate (dipoles x time samples)
+% pst     - peri-stimulus time of the samples (ms)
+% indTime - index of the sample shown
+halfWidth = 50;                                  % ms
+win = abs(pst - pst(indTime)) <= halfWidth;
+Jw  = J(:,win);                       % (always holds the sample shown)
+cl  = [min(Jw(:)) max(Jw(:))];
+if cl(1) == cl(2)                    % flat (e.g. all zero)
+    cl = cl(1) + [-1 1];
+elseif ~(cl(1) < cl(2))              % no finite value
+    cl = [-1 1];
+end
+set(ax,'CLim',cl);
+

@@ -1241,6 +1241,31 @@ testCase.verifyEqual(get(R.PSD.source.VIZU.lineTime, 'XData'),...
     pst([80 80]), 'AbsTol', 1e-6);
 end
 
+function test_source_colour_scale_follows_time(testCase)
+% The colour scale of the mesh is the range of the source estimate
+% within +/-50 ms of the time shown: at opening, after moving the time
+% slider, and after switching to another inversion.
+D = testCase.makeData('single', 'inv', 2);
+spm_eeg_review(D, 7);
+p   = findobj(testCase.fig, 'Type', 'patch', 'Tag', 'plotEEG');
+ax  = ancestor(p(1), 'axes');
+pst = D.inv{1}.inverse.pst;
+J1  = D.inv{1}.inverse.J{1} * D.inv{1}.inverse.T';
+J2  = D.inv{2}.inverse.J{1} * D.inv{2}.inverse.T';
+range = @(J, t) [min(min(J(:, abs(pst - pst(t)) <= 50))),...
+    max(max(J(:, abs(pst - pst(t)) <= 50)))];
+t0 = find(pst >= 0, 1);                         % time shown at opening
+testCase.verifyEqual(get(ax, 'CLim'), range(J1, t0), 'AbsTol', 1e-6);
+s = testCase.slider;
+set(s, 'Value', pst(80));
+testCase.click(s);
+testCase.verifyEqual(get(ax, 'CLim'), range(J1, 80), 'AbsTol', 1e-6);
+testCase.verifyNotEqual(range(J1, 80), range(J1, t0));
+testCase.selectTab('inv B');
+t = find(abs(pst - get(testCase.slider, 'Value')) < 1e-6, 1);
+testCase.verifyEqual(get(ax, 'CLim'), range(J2, t), 'AbsTol', 1e-6);
+end
+
 function test_source_without_inv(testCase)
 % A message is shown when there is no imaging inversion.
 D = testCase.makeData('single');
