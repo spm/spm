@@ -168,9 +168,9 @@ switch Sres
         res(2).radius = 36;
         
     case 'visual'
-        res(1).centre = [ 28 96 6];
+        res(1).centre = [ 28 -96 6];
         res(1).radius = 36;
-        res(2).centre = [-28 96 6];
+        res(2).centre = [-28 -96 6];
         res(2).radius = 36;
         
     otherwise
@@ -198,7 +198,6 @@ if strcmpi(P.modality,'EEG')
     allscales = [1, 1e3, 1e6];
     EEGscale  = 0;
     eegunits  = unique(D.units(D.indchantype('EEG')));
-    Nchan     = numel( D.units(D.indchantype('EEG')));
     for j=1:length(allunits)
         if strcmp(deblank(allunits(j,:)),deblank(eegunits))
             EEGscale=allscales(j);
@@ -218,7 +217,7 @@ if strcmpi(P.modality,'EEG')
         def_opt  = 1;
         unitind  = spm_input(msg_str,4,'b',dip_ch,dip_val,def_opt);
         allunits(guess_ind(unitind),:)
-        D        = units(D, 1:Nchan, allunits(guess_ind(unitind),:));
+        D        = units(D, D.indchantype('EEG'), allunits(guess_ind(unitind),:));
         EEGscale = allscales(guess_ind(unitind));
         D.save; % Save the new units
     end
@@ -230,6 +229,7 @@ end % if eeg data
 Nmod  = 4;                              % maximum number of modes
 ntr   = numel(ltr);
 ntb   = numel(ltb);
+Nchan = numel(P.Ic);
 dat_y = D(P.Ic,ltb,ltr)*EEGscale;
 y     = reshape(dat_y,Nchan,ntb*ntr);
 y     = spm_detrend(y);
@@ -253,13 +253,18 @@ vert  = D.inv{D.val}.mesh.tess_mni.vert;
 
 % restrict sources
 %--------------------------------------------------------------------------
-r     = zeros(size(vert,1),1);
-for i = 1:length(res)
-    j = vert - ones(size(vert,1),1)*res(i).centre;
-    r = r | sum(j.^2,2) < res(i).radius^2;
+if isempty(res)
+    r = true(size(vert,1),1);
+else
+    r = false(size(vert,1),1);
+    for i = 1:length(res)
+        j = vert - ones(size(vert,1),1)*res(i).centre;
+        r = r | sum(j.^2,2) < res(i).radius^2;
+    end
 end
-vert  = vert(r,:);
-is    = fix(linspace(1,size(vert,1),Ndip));
+ir    = find(r);                        % indices of the allowed vertices
+is    = unique(ir(fix(linspace(1,numel(ir),Ndip))))';
+Ndip  = numel(is);
 pos   = vert(is,:);
 
 % forward model
@@ -346,6 +351,7 @@ while Ndip > Sdip
     Ep        = Ep(r,:);
     L         = L(:,r);
     pos       = pos(r,:);
+    is        = is(r);
     pC        = R*pC*R';
     Cp        = R*Cp*R';
     
@@ -444,6 +450,15 @@ inverse = struct( ...
 % Save results and display
 %--------------------------------------------------------------------------
 inverse.mniloc = {pos'};
+
+% dipole moments (along the cortical normals, scaled by the amplitude of
+% the first mode) and a nominal location variance, for spm_eeg_inv_vbecd_disp
+%--------------------------------------------------------------------------
+M     = D.inv{D.val}.mesh.tess_mni;
+nrm   = spm_mesh_normals(struct('faces',M.face,'vertices',M.vert),true);
+mom   = nrm(is,:).*(Ep(:,1)*ones(1,3));
+inverse.jmni    = {reshape(mom',[],1)};
+inverse.cov_loc = {eye(3*Ndip)};
 D.inv{val}.inverse = inverse;
 save(D)
 

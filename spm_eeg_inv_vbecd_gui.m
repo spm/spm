@@ -182,7 +182,7 @@ if strcmpi(P.modality,'EEG')
         unitind = spm_input(msg_str,2,'b',dip_ch,dip_val,def_opt);
         %ans=spm_input(msg_str,1,'s','yes');
         allunits(guess_ind(unitind),:)
-        D = units(D, 1:Neegchans, allunits(guess_ind(unitind),:));
+        D = units(D, D.indchantype('EEG'), allunits(guess_ind(unitind),:));
         EEGscale = allscales(guess_ind(unitind));
         D.save; %% Save the new units
     end %if EEGscale==0
@@ -505,7 +505,8 @@ for ii=1:length(ltr)
     inverse.cov_loc{ii} = P.post_S_s; % cov matrix of source location
     inverse.cov_j{ii} = P.post_S_w; % cov matrix of source orient/ampl
     inverse.exitflag(ii) = 1; % Converged (1) or not (0)
-    inverse.P{ii} = P; % save all kaboodle too.
+    Psave = P; if isfield(Psave,'handles'), Psave = rmfield(Psave,'handles'); end
+    inverse.P{ii} = Psave; % save all kaboodle too (without figure handles)
     % show final result
     pause(1);
     

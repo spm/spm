@@ -156,7 +156,7 @@ modality.values = {
     }';
 modality.val = {{'MEG'}};
 
-[cfg,varargout{1}] = deal({D, val, whatconditions,whichgenerator, woi, locs, coordlocs, locvar,moms,momvar,ampsnr, niter,modality});
+[cfg,varargout{1}] = deal({D, val, whatconditions,whichgenerator, woi, hanning, locs, coordlocs, locvar,moms,momvar,ampsnr, niter,modality});
 
 
 %==========================================================================
@@ -200,11 +200,27 @@ end
 % if length(condstr)>1,
 %     error('not implemented for more than 1 condition yet');
 % end;
+if isempty(usesamples)
+    error('No samples in the time window of interest.');
+end
+if isempty(condind)
+    error('No trials found for the selected conditions.');
+end
+
 fitdata=zeros(length(megind),length(usesamples)); %% pool over conditions
 for f=1:length(condind)
     fitdata=fitdata+squeeze(D(megind,usesamples,condind(f)));
 end
 fitdata=fitdata./length(condind);
+
+% weight the samples with a Hanning taper (if requested)
+%--------------------------------------------------------------------------
+if isfield(job, 'hanning') && job.hanning && numel(usesamples)>2
+    w = hanning(numel(usesamples))';
+else
+    w = ones(1, numel(usesamples));
+end
+w = w./sum(w);
 
 labels=num2str(megind');
 pos=zeros(length(megind),2);
@@ -234,14 +250,12 @@ end
 %--------------------------------------------------------------------------
 %Use the most recent forward model saved in D
 P=[];
-P.y=mean(fitdata,2);                                                    %Z=avdata at each sensor at 'fitind' (timepoint identified in VB_ECD_FindPeak)
+P.y=fitdata*w';                                                         % (weighted) average over the time window
 P.forward.sens = D.inv{val}.datareg.sensors;
 P.forward.vol  = D.inv{val}.forward.vol;
-P.modality = D.modality;
+P.modality = modstr;
 P.Ic = megind;
 P.channels = D.chanlabels(P.Ic);
-
-spm_eeg_plotScalpData(P.y,pos,labels);
 
 %For switching orientation between native and mni space
 %mnivol = ft_transform_vol(M1, P.forward.vol);                          %Used for inside head calculation
@@ -249,30 +263,28 @@ spm_eeg_plotScalpData(P.y,pos,labels);
 alldiag_Wcov=[];
 alldiag_Scov=[];
 
-figure;
-hold on;
-
+Priors.mu_w0 = zeros(3*ndips, 1);
+Priors.mu_s0 = zeros(3*ndips, 1);
+Priors.S_w0  = zeros(3*ndips);
+Priors.S_s0  = zeros(3*ndips);
 for d=1:ndips
     
     ind=(d-1)*3+1:d*3;
     if mniflag
-        Priors.mu_w0(ind)= orM1*job.moms(d,:)';  %% transforming out of MNI spacee
-        Priors.mu_s0(ind)=D.inv{val}.datareg.fromMNI*[job.locs(d,:) 1]';
-        alldiag_Wcov(ind)=orM1*job.momvar(d,:); %% rotate variances from MNI to native space
-        alldiag_Scov(ind)=orM1*job.locvar(d,:);
+        % transform the means out of MNI space and rotate the covariances
+        Priors.mu_w0(ind)   = orM1*job.moms(d,:)';
+        loc                 = D.inv{val}.datareg.fromMNI*[job.locs(d,:) 1]';
+        Priors.mu_s0(ind)   = loc(1:3);
+        Priors.S_w0(ind,ind)= orM1*diag(job.momvar(d,:))*orM1';
+        Priors.S_s0(ind,ind)= orM1*diag(job.locvar(d,:))*orM1';
     else
-        Priors.mu_w0(ind)= job.moms(d,:);
-        Priors.mu_s0(ind)=job.locs(d,:);
-        alldiag_Wcov(ind)=job.momvar(d,:);
-        alldiag_Scov(ind)=job.locvar(d,:);
+        Priors.mu_w0(ind)   = job.moms(d,:)';
+        Priors.mu_s0(ind)   = job.locs(d,:)';
+        Priors.S_w0(ind,ind)= diag(job.momvar(d,:));
+        Priors.S_s0(ind,ind)= diag(job.locvar(d,:));
     end
     
 end
-
-Priors.mu_s0=spm_vec(Priors.mu_s0);
-Priors.mu_w0=spm_vec(Priors.mu_w0);
-Priors.S_s0=diag(alldiag_Scov);
-Priors.S_w0= diag(alldiag_Wcov);
 
 P.priors=Priors;
 
@@ -324,19 +336,6 @@ if job.whichgenerator==0 %% if magnetic dipole override forward model
 end
 [P.forward.vol, P.forward.sens] =  ft_prepare_vol_sens( ...
     P.forward.vol, P.forward.sens, 'channel', P.channels);
-plot3(P.forward.sens.chanpos(:,1),P.forward.sens.chanpos(:,2),P.forward.sens.chanpos(:,3),'bo');
-hold on;
-% phantom holder was in slot 65 of the helmet, some details
-slot65.pos = [-82.39 -61.99 -5.52]./1000;
-slot65.rad = [-0.0236 0.0042 -0.9997];
-slot65.tan = [-0.8436 -0.5366 0.0200];
-plot3(slot65.pos(1),slot65.pos(2),slot65.pos(3),'rx');
-phpos = slot65.pos - 0.080*slot65.tan - 0/.05*slot65.rad;
-plot3([slot65.pos(1) phpos(1)],[slot65.pos(2) phpos(2)],[slot65.pos(3) phpos(3)],'r:');
-or_real = -slot65.rad;
-sc=0.01;
-quiver3(phpos(1),phpos(2),phpos(3),slot65.rad(1).*sc,slot65.rad(2).*sc,slot65.rad(3).*sc);
-
 for j=1:job.niter
     Pout(j)        = spm_eeg_inv_vbecd(P);
     varresids(j)   = var(Pout(j).y-Pout(j).ypost);

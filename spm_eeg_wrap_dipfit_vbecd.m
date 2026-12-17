@@ -39,7 +39,7 @@ end % if
 allpos=reshape(P(1:Ndips*Pospars),Pospars,Ndips)';
 allmom=reshape(P(Ndips*Pospars+1:Ndips*Ndippars),Mompars,Ndips)';
 
-if ft_senstype(sens, 'meg') && ~strfind(M.Setup.forward.vol.type,'magnetic')
+if ft_senstype(sens, 'meg') && ~contains(M.Setup.forward.vol.type,'magnetic')
     RANK=2; %% restricting rank of MEG data, could change this in future
 else
     RANK = 3; %% for eeg, or anything with magnetic dipole
