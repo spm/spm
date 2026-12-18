@@ -1265,16 +1265,21 @@ ax = ancestor(p(1), 'axes');
 s  = testCase.slider;
 pst = D.inv{1}.inverse.pst;
 drawnow;
-F1 = getframe(ax);
+try
+    F1 = getframe(ax);
+catch
+    F1 = []; % older releases cannot capture it without figure windows
+end
 set(s, 'Value', pst(80));
 testCase.click(s);
+R = testCase.state;
+testCase.verifyEqual(get(R.PSD.source.VIZU.lineTime, 'XData'),...
+    pst([80 80]), 'AbsTol', 1e-6);
+testCase.assumeNotEmpty(F1, 'Cannot capture the mesh without figure windows.');
 drawnow;
 F2 = getframe(ax);
 testCase.verifyFalse(isequal(F1.cdata, F2.cdata),...
     'The mesh should look different at another time.');
-R = testCase.state;
-testCase.verifyEqual(get(R.PSD.source.VIZU.lineTime, 'XData'),...
-    pst([80 80]), 'AbsTol', 1e-6);
 end
 
 function test_source_colour_scale_follows_time(testCase)

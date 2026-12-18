@@ -20,7 +20,6 @@ function [out] = spm_eeg_render(m,options)
 %
 % OUTPUT:
 % out     - structure with fields:
-%           .hfra    - frame structure for movie building
 %           .handles - structure containing the handles of the created
 %                      uicontrols and mesh objects
 %           .m       - the structure used to create the mesh.
@@ -310,7 +309,6 @@ drawnow
 
 %cameratoolbar(handles.fi,'setmode','orbit')
 
-out.hfra = getframe(gcf);
 out.handles = handles;
 out.m = m;
 
