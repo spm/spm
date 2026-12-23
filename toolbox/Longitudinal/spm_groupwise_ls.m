@@ -619,7 +619,7 @@ if need_avg
         Nio.descrip = sprintf('Average of %d', numel(param));
         create(Nio);
         Nio.dat(:,:,:) = mu;
-        out.avg        = nam;
+        out.avg        = {nam};
     else
         out.avg        = mu;
     end
