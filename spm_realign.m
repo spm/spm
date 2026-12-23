@@ -321,10 +321,9 @@ for i=2:numel(P)
         if ~isempty(wt), F = F.*wt(msk); end
 
         b1         = b(msk);
-        sc         = sum(b1.*F)/sum(b1.^2);
-        b1         = b1-F*sc;
-        soln       = AA\(A0(msk,:)'*b1);
-
+        sc         = max(sum(b1.*F),realmin)/max(sum(b1.^2),realmin);
+        b1         = b1*sc-F;
+        soln       = AA\(A0(msk,:)'*b1) / sc;
         p          = [0 0 0  0 0 0  1 1 1  0 0 0];
         p(lkp)     = p(lkp) + soln';
         P(i).mat   = spm_matrix(p) \ P(i).mat;
@@ -347,7 +346,7 @@ for i=2:numel(P)
         msk        = find((y1>=(1-tiny) & y1<=(d(1)+tiny) &...
                            y2>=(1-tiny) & y2<=(d(2)+tiny) &...
                            y3>=(1-tiny) & y3<=(d(3)+tiny)));
-        count(msk) = count(msk) + 1;
+        count(msk) = count(msk) + sc^2;
         [G,dG1,dG2,dG3] = spm_bsplins(V,y1(msk),y2(msk),y3(msk),deg);
         ave(msk)   = ave(msk)   +   G*sc;
         grad1(msk) = grad1(msk) + dG1*sc;
@@ -389,10 +388,9 @@ for i=1:numel(P)
         if ~isempty(wt), F = F.*wt(msk); end
 
         b1         = b(msk);
-        sc         = sum(b1.*F)/sum(b1.^2);
-        b1         = b1-F*sc;
-        soln       = AA\(A0(msk,:)'*b1);
-
+        sc         = max(sum(b1.*F),realmin)/max(sum(b1.^2),realmin);
+        b1         = b1*sc-F;
+        soln       = AA\(A0(msk,:)'*b1) / sc;
         p          = [0 0 0  0 0 0  1 1 1  0 0 0];
         p(lkp)     = p(lkp) + soln';
         P(i).mat   = spm_matrix(p) \ P(i).mat;
