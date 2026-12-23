@@ -52,11 +52,11 @@ for i=1:n2
         f(:,:,:,j) = single(NF(j,i).NI.dat(:,:,:,vn(1),vn(2)));
     end
 
-    [pth,nam,ext] = fileparts(NF(1,i).NI.dat.fname);
+    [~,nam,~]    = fileparts(NF(1,i).NI.dat.fname);
     fprintf('*** %s ***\n', nam);
 
     NU = NF(1,i).NI;
-    [pth,nam,ext]   = fileparts(NU.dat.fname);
+    [pth,nam,~]  = fileparts(NU.dat.fname);
     pth = get_output_path(pth,output);
     NU.dat.fname = fullfile(pth,['u_' nam '.nii']);
     NU.dat.dim   = [dm 1 3];
@@ -103,10 +103,10 @@ spm_progress_bar('Clear');
 n2 = numel(job.images{1});
 out.files = cell(n2,1);
 for j=1:n2
-    [pth,nam,ext,num] = spm_fileparts(job.images{1}{j});
+    [pth,nam,~,~] = spm_fileparts(job.images{1}{j});
     pth = get_output_path(pth,output);
-    fname             = fullfile(pth,['u_' nam '.nii']);
-    out.files{j}      = fname;
+    fname         = fullfile(pth,['u_' nam '.nii']);
+    out.files{j}  = fname;
 end
 
 

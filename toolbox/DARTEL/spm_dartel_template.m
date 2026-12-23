@@ -11,7 +11,7 @@ function out = spm_dartel_template(job)
 
 code = 2;
 st = job.settings;
-K  = st.param(1).K;
+param = st.param(1);
 n1 = numel(job.images);
 n2 = numel(job.images{1});
 NF = struct('NI',[],'vn',[1 1]);
@@ -43,7 +43,7 @@ NU = cat(2,NF(1,:).NI);
 t  = zeros([dm n1+1],'single');
 tname = deblank(job.settings.template);
 for i=1:n2
-    [pth,nam,ext]   = fileparts(NU(i).dat.fname);
+    [pth,nam,~] = fileparts(NU(i).dat.fname);
     pth = get_output_path(pth,output,'subject');
     if ~isempty(tname)
         NU(i).dat.fname = fullfile(pth,['u_' nam '_' tname '.nii']);
@@ -56,22 +56,11 @@ for i=1:n2
     NU(i).dat.scl_inter = 0;
     NU(i).descrip = 'Flow Field';
 
-    vn  = NF(1,i).vn;
-   %tmp = find(~isfinite(NF(1,i).NI.dat(:,:,:,vn(1),vn(2))));
-   %if ~isempty(tmp),
-   %    for j=1:n1,
-   %        vn  = NF(j,i).vn;
-   %        dat = NF(j,i).NI.dat(:,:,:,vn(1),vn(2));
-   %        dat(tmp)    = 0;
-   %        NF(j,i).NI.dat(:,:,:,vn(1),vn(2)) = dat;
-   %        clear dat
-   %    end;
-   %end;
     if exist(NU(i).dat.fname,'file')
         fprintf('Continuing registration from pre-existing parameters (%s)\n', NU(i).dat.fname);
         u = NU(i).dat(:,:,:,1,:);
         u = single(squeeze(u));
-        y = dartel3('Exp',u,[K 1 1]);
+        y = dartel3('Exp',u,[param.K 1 1]);
 
         tmp = cell(1);
         for j=1:n1
@@ -83,21 +72,6 @@ for i=1:n2
         end
         t(:,:,:,end) = t(:,:,:,end) + tmp{2};
         clear y tmp
-
-        %end;
-        %t(:,:,:,end) = t(:,:,:,end) + dt;
-        %clear y dt
-
-        %[y,dt] = dartel3('Exp',u,[K -1 1]);
-        %dt = max(dt,0);
-        %clear u
-        %for j=1:n1,
-        %    vn         = NF(j,i).vn;
-        %    t(:,:,:,j) = t(:,:,:,j) + dt.*dartel3('samp',...
-        %                 single(NF(j,i).NI.dat(:,:,:,vn(1),vn(2))),y);
-        %end;
-        %t(:,:,:,end) = t(:,:,:,end) + dt;
-        %clear y dt
 
     else
         create(NU(i));
@@ -134,7 +108,7 @@ end
 if ~isempty(tname)
     NG = NF(1,1).NI;
     NG.descrip       = sprintf('Avg of %d', n2);
-    [tdir,nam,ext]   = fileparts(job.images{1}{1});
+    [tdir,~,~]       = fileparts(job.images{1}{1});
     tdir = get_output_path(tdir,output,'darteltemplates');
     NG.dat.fname     = fullfile(tdir,[tname, '_0.nii']);
     NG.dat.dim       = [dm n1];
@@ -171,7 +145,7 @@ for it=1:numel(st.param)
             drawnow
             NU(i).dat(:,:,:,:,:) = reshape(u,[dm 1 3]);
 
-            y = dartel3('Exp',u,[K 1 1]);
+            y = dartel3('Exp',u,[param.K 1 1]);
             tmp = cell(1);
             for j=1:n1
                 vn = NF(j,i).vn;
@@ -182,17 +156,6 @@ for it=1:numel(st.param)
             end
             t(:,:,:,end) = t(:,:,:,end) + tmp{2};
             clear y tmp
-
-            %[y,dt] = dartel3('Exp',u,[param.K -1 1]);
-            %dt = max(dt,0);
-            %clear u
-            %drawnow;
-            %for j=1:n1,
-            %    t(:,:,:,j) = t(:,:,:,j) + dartel3('samp',f(:,:,:,j),y).*dt;
-            %    drawnow
-            %end;
-            %t(:,:,:,end) = t(:,:,:,end) + dt;
-            %clear y dt
         end
         if param.slam
             for j=1:n1
@@ -216,9 +179,8 @@ for it=1:numel(st.param)
 end
 
 
-n1 = numel(job.images);
 n2 = numel(job.images{1});
-[tdir,nam,ext] = fileparts(job.images{1}{1});
+[tdir,~,~] = fileparts(job.images{1}{1});
 tdir = get_output_path(tdir,output,'darteltemplates');
 tname = deblank(job.settings.template);
 out.template = cell(numel(job.settings.param),1);
@@ -230,7 +192,7 @@ if ~isempty(tname)
 end
 out.files = cell(n2,1);
 for j=1:n2
-    [pth,nam,ext,num] = spm_fileparts(job.images{1}{j});
+    [pth,nam,~,~] = spm_fileparts(job.images{1}{j});
     pth = get_output_path(pth,output,'subject');
     if ~isempty(tname)
         fname             = fullfile(pth,['u_' nam '_' tname '.nii']);
