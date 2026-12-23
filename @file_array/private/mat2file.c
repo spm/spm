@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
 #include "mex.h"
 #ifdef SPM_WIN32
 #include <windows.h>
@@ -283,11 +284,21 @@ static void open_file(const mxArray *ptr, FTYPE *map)
         map->fp = fopen(buf,"rb+");
         if (map->fp == (FILE *)0)
         {
-            map->fp = fopen(buf,"wb");
-            if (map->fp == (FILE *)0)
+            if (errno == 2)
+            {
+                map->fp = fopen(buf,"wb");
+                if (map->fp == (FILE *)0)
+                {
+                    char s[512];
+                    (void)snprintf(s,sizeof(s),"Can't open file for writing (%d):\n\t%s\nCheck for write permission or whether the directory exists.", errno, buf);
+                    mxFree(buf);
+                    mexErrMsgTxt(s);
+                }
+            }
+            else
             {
                 char s[512];
-                (void)snprintf(s,sizeof(s),"Can't open file for writing:\n\t%s\nCheck for write permission or whether the directory exists.", buf);
+                (void)snprintf(s,sizeof(s),"Can't open file for reading (%d):\n\t%s\nCheck for permission or whether the directory exists.", errno, buf);
                 mxFree(buf);
                 mexErrMsgTxt(s);
             }
