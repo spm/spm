@@ -210,7 +210,7 @@ else
           tmp = tmp./norm(tmp, 'fro');
           tmplambda = 1; % not needed
         case 'dpss'
-          nw = nsmp*(tapsmofrq./fsample);
+          nw  = windownsample*(tapsmofrq./fsample);
           [tmp, tmplambda] = dpss(nsmp_up, nw);
           if isempty(ntaper)
             ntaper = size(tmp,2)-1;
@@ -383,7 +383,7 @@ if strcmp(output,'fractal')
       pow(:,:,ih)       = upow;
       pow(:,:,ih+nhset) = dpow;
     else
-      % meanetric mean for relocating oscillatory component
+      % geometric mean for relocating oscillatory component
       pow(:,:,ih) = sqrt(upow(:,:).*dpow(:,:));
     end
   end % loop resampling ratios hset
@@ -414,7 +414,7 @@ if strcmp(output,'fractal')
       spectrum = trimmean(pow, 0.1, 3);
     case {'none_mean' 'none_individual'}
       spectrum = permute(pow, [3 1 2]);
-      hset     = [hset 1./hset];
+      %hset     = [hset 1./hset];
   end
 
 
