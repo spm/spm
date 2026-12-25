@@ -89,15 +89,17 @@ static void get_1_sat(mwSize ndim, mwSize idim[], unsigned long long *iptr[], un
     }
 }
 
-static void get_1(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned char idat[],
-           mwSize odim[], unsigned char odat[])
+static void get_1(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+           mwSize odim[], void *vodat, void *unused)
 {
+    unsigned char *idat = vidat, *odat = vodat;
     get_1_sat(ndim, idim, iptr, idat, odim, odat, 0, 0);
 }
 
-static void get_8(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned char idat[],
-           mwSize odim[], unsigned char odat[])
+static void get_8(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+           mwSize odim[], void *vodat, void *unused)
 {
+    unsigned char *idat = vidat, *odat = vodat;
     mwIndex i;
     if (!ndim)
     {
@@ -108,13 +110,14 @@ static void get_8(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsign
     {
         for(i=0; i<odim[ndim]; i++)
             get_8(ndim-1, idim, iptr, idat+icumprod[ndim]*(iptr[ndim][i]-1),
-                odim, odat+ocumprod[ndim]*i);
+                odim, odat+ocumprod[ndim]*i, NULL);
     }
 }
 
-static void get_16(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned short idat[],
-            mwSize odim[], unsigned short odat[])
+static void get_16(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+            mwSize odim[], void *vodat, void *unused)
 {
+    unsigned short *idat = vidat, *odat = vodat;
     mwIndex i;
     if (!ndim)
     {
@@ -125,13 +128,14 @@ static void get_16(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsig
     {
         for(i=0; i<odim[ndim]; i++)
             get_16(ndim-1, idim, iptr, idat+icumprod[ndim]*(iptr[ndim][i]-1),
-                odim, odat+ocumprod[ndim]*i);
+                odim, odat+ocumprod[ndim]*i, NULL);
     }
 }
 
-static void get_32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned int idat[],
-            mwSize odim[], unsigned int odat[])
+static void get_32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+            mwSize odim[], void *vodat, void *unused)
 {
+    unsigned int *idat = vidat, *odat = vodat;
     mwIndex i;
     if (!ndim)
     {
@@ -142,13 +146,14 @@ static void get_32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsig
     {
         for(i=0; i<odim[ndim]; i++)
             get_32(ndim-1, idim, iptr, idat+icumprod[ndim]*(iptr[ndim][i]-1),
-                odim, odat+ocumprod[ndim]*i);
+                odim, odat+ocumprod[ndim]*i, NULL);
     }
 }
 
-static void get_64(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned long long idat[],
-            mwSize odim[], unsigned long long odat[])
+static void get_64(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+            mwSize odim[], void *vodat, void *unused)
 {
+    unsigned long long *idat = vidat, *odat = vodat;
     mwSize i;
     if (ndim == 0)
     {
@@ -159,7 +164,7 @@ static void get_64(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsig
     {
         for(i=0; i<odim[ndim]; i++)
             get_64(ndim-1, idim, iptr, idat+icumprod[ndim]*(iptr[ndim][i]-1),
-                odim, odat+ocumprod[ndim]*i);
+                odim, odat+ocumprod[ndim]*i, NULL);
     }
 }
 
@@ -207,9 +212,10 @@ static void get_w16(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsi
     }
 }
 
-static void get_w32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned int idat[],
-             mwSize odim[], unsigned int odat_r[], unsigned int odat_i[])
+static void get_w32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+             mwSize odim[], void *vodat_r, void *vodat_i)
 {
+    unsigned int *idat = vidat, *odat_r = vodat_r, *odat_i = vodat_i;
     mwIndex i;
     if (ndim == 0)
     {
@@ -229,9 +235,10 @@ static void get_w32(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsi
     }
 }
 
-static void get_w64(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned long long idat[],
-             mwSize odim[], unsigned long long odat_r[], unsigned long long odat_i[])
+static void get_w64(mwSize ndim, mwSize idim[], unsigned long long *iptr[], void *vidat,
+             mwSize odim[], void *vodat_r, void *vodat_i)
 {
+    unsigned long long *idat = vidat, *odat_r = vodat_r, *odat_i = vodat_i;
     mwIndex i;
     if (ndim == 0)
     {
@@ -287,7 +294,8 @@ static void swap64(long long n, unsigned char d[])
 
 typedef struct dtype {
     int code;
-    void (*func)(mwSize ndim, mwSize idim[], unsigned long long *iptr[], unsigned int idat[], mwSize odim[], unsigned int odat[]);
+    void (*func)(mwSize ndim, mwSize idim[], unsigned long long *iptr[],
+                 void *idat, mwSize odim[], void *odat_r, void *odat_i);
     void (*swap)(long long n, unsigned char d[]);
     int clss;
     int bytes;
@@ -634,7 +642,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
         __try
         {
 #endif
-            map.dtype->func(ndim-1, idim, iptr, idat, odim, mxGetData(plhs[0]));
+            map.dtype->func(ndim-1, idim, iptr, idat, odim, mxGetData(plhs[0]), NULL);
 #ifdef _MSC_VER
         }
         __except(GetExceptionCode()==EXCEPTION_IN_PAGE_ERROR ?
@@ -649,7 +657,7 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     else if (map.dtype->channels == 2)
     {
         plhs[0] = mxCreateNumericArray(ndim,odim,map.dtype->clss,mxCOMPLEX);
-        (map.dtype->func)(ndim-1, idim, iptr, idat, odim, mxGetData(plhs[0]));
+        (map.dtype->func)(ndim-1, idim, iptr, idat, odim, mxGetData(plhs[0]), mxGetImagData(plhs[0]));
         if (map.swap)
         {
             map.dtype->swap(ocumprod[ndim],mxGetData(plhs[0]));
