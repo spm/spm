@@ -105,7 +105,7 @@ fprintf('integrating ensemble\n')
 % burn in
 %--------------------------------------------------------------------------
 for i = 1:16
-    [dfdx f]     = spm_diff('spm_fx_mfm_ensemble',X,U.u(1),pE,1);
+    [dfdx,f]     = spm_diff('spm_fx_mfm_ensemble',X,U.u(1),pE,1);
     dX           = spm_sde_dx(dfdx,dfdw,f,U.dt);
     X            = spm_unvec(dX + spm_vec(X),X);
     fprintf('time-step (burn in) %i (%i)\n',i,N)
@@ -115,7 +115,7 @@ end
 %--------------------------------------------------------------------------
 for i = 1:N
  
-    [dfdx f]     = spm_diff('spm_fx_mfm_ensemble',X,U.u(i),pE,1);
+    [dfdx,f]     = spm_diff('spm_fx_mfm_ensemble',X,U.u(i),pE,1);
     dX           = spm_sde_dx(dfdx,dfdw,f,U.dt);
     X            = spm_unvec(dX + spm_vec(X),X);
     Y(i,:,:,:,:) = X;

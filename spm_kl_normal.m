@@ -13,14 +13,10 @@ function [d] = spm_kl_normal(m_q,c_q,m_p,c_p)
 % Will Penny 
 % Copyright (C) 2005-2022 Wellcome Centre for Human Neuroimaging
 
+m_q     = m_q(:);
+m_p     = m_p(:);
+inv_c_p = spm_inv(c_p);
 
-d=length(m_q);
-m_q=m_q(:);
-m_p=m_p(:);
-
-Term1=0.5*spm_logdet(c_p)-0.5*spm_logdet(c_q);
-
-inv_c_p=inv(c_p);
-Term2=0.5*trace(inv_c_p*c_q)+0.5*(m_q-m_p)'*inv_c_p*(m_q-m_p);
-
-d=Term1+Term2-0.5*d;
+d   = spm_logdet(c_p) - spm_logdet(c_q) + ...
+      trace(inv_c_p*c_q) + (m_q-m_p)'*inv_c_p*(m_q-m_p);
+d   = (d - numel(m_q))/2;

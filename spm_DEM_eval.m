@@ -1,6 +1,6 @@
-function [E,dE,f,g] = spm_DEM_eval(M,qu,qp)
+function [E,dE,G] = spm_DEM_eval(M,qu,qp)
 % Evaluate state equations and derivatives for DEM schemes
-% FORMAT [E,dE,f,g] = spm_DEM_eval(M,qu,qp)
+% FORMAT [E,dE,D] = spm_DEM_eval(M,qu,qp)
 %
 % M  - model structure
 % qu - conditional mode of states
@@ -23,7 +23,13 @@ function [E,dE,f,g] = spm_DEM_eval(M,qu,qp)
 %  dE.dup  - d/dp[de[1:n]/du
 %  dE.dpu  - d/du[de[1:n]/dp
 %
-% where u = x{1:d]; v[1:d]
+% D: generalised derivatives of functions
+%  dgdv    - dg[1:n]/dv
+%  dgdx    - dg[1:n]/dx
+%  dfdv    - df[1:n]/dv
+%  dfdx    - df[1:n]/dx
+%
+% where u = x{1:n]; v[1:d]
 %
 % To accelerate computations one can specify the nature of the model using
 % the field:
@@ -44,7 +50,7 @@ function [E,dE,f,g] = spm_DEM_eval(M,qu,qp)
 %==========================================================================
 nl    = size(M,2);                       % number of levels
 ne    = sum(spm_vec(M.l));               % number of e (errors)
-nv    = sum(spm_vec(M.m));               % number of x (causal states)
+nv    = sum(spm_vec(M.m));               % number of v (causal states)
 nx    = sum(spm_vec(M.n));               % number of x (hidden states)
 np    = sum(spm_vec(M.p));               % number of p (parameters)
 
@@ -272,7 +278,7 @@ switch method
  
             % get high-order derivatives
             %--------------------------------------------------------------
-            [Dx,D] = spm_diff('spm_DEM_eval_diff',x,v,qp,M,1,'q');
+            [Dx  ] = spm_diff('spm_DEM_eval_diff',x,v,qp,M,1,'q');
             [Dv,D] = spm_diff('spm_DEM_eval_diff',x,v,qp,M,2,'q');
             
             for i = 1:nx, Dx{i} = spm_unvec(Dx{i},D); end
@@ -530,6 +536,7 @@ dE.du = -spm_cat({dgdx, dgdv  ;
 % bilinear derivatives
 %--------------------------------------------------------------------------
 for i = 1:np
+
     dgdxp{i}  = kron(spm_speye(n,n),dgdxp{i});
     dfdxp{i}  = kron(spm_speye(n,n),dfdxp{i});
     dgdvp{i}  = kron(spm_speye(n,d),dgdvp{i});
@@ -542,3 +549,28 @@ if np
 else
     dE.dpu    =  {};
 end
+
+% Kronecker forms of derivatives for generalised motion
+%==========================================================================
+if nargout > 2
+
+    % derivatives
+    %----------------------------------------------------------------------
+    G.dgdx = D.dgdx;
+    G.dgdv = D.dgdv;
+    G.dfdv = D.dfdv;
+    G.dfdx = D.dfdx;
+
+    % functions
+    %----------------------------------------------------------------------
+    G.f    = spm_vec(f);
+    G.g    = spm_vec(g);
+
+end
+
+
+
+
+
+
+

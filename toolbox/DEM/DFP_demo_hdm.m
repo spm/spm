@@ -1,5 +1,5 @@
 function DFP_demo_hdm
-% demo for Hemodynamic deconvolution usinf variational filtering
+% demo for Hemodynamic deconvolution using variational filtering
 %__________________________________________________________________________
 
 % conventional analysis % [Ep,Cp,Ce,K0,K1,K2,M0,M1] = spm_nlsi(M,U,Y);
@@ -13,8 +13,6 @@ global dt
 G(1).E.linear = 1;
 G(1).E.s      = 1/2;
 dt            = Y.dt;
-T             = 1:128;
-
 
 % level 1
 %--------------------------------------------------------------------------
@@ -28,8 +26,8 @@ pE = [
     1];
 
 G(1).x  = [0 0 0 0]';
-G(1).g  = 'spm_gx_hdm';
-G(1).f  = 'spm_fx_hdm';
+G(1).g  = @spm_gx_hdm;
+G(1).f  = @spm_fx_hdm;
 G(1).pE = pE;
 G(1).V  = speye(1,1)*exp(2);
 G(1).W  = speye(4,4)*exp(8);
@@ -43,7 +41,8 @@ G(2).V  = 1;
 %--------------------------------------------------------------------------
 t      = fix(linspace(1,length(U.u),360));
 DEM.M  = G;
-DEM.Y  = Y.y(T,:)'/2;
+DEM.Y  = Y.y(:,:)'/2;
+DEM.U  = zeros(1,360);
 
 % DEM estimation
 %==========================================================================

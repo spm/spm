@@ -174,9 +174,9 @@ spm_figure('GetWin','Figure 5'); subplot(3,2,5), hold off
 bar(u,R)
 title('dose response curve','fontsize',16)
 xlabel('level of therapeutic intervention')
-xlabel('probability of remission')
+ylabel('probability of remission')
  
-% return
+return
  
  
 % model identification and selection

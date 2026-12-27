@@ -9,6 +9,7 @@ function DEM_demo_filtering
 
 % set-up
 %==========================================================================
+rng(1)
 
 % temporal correlations
 %--------------------------------------------------------------------------
@@ -38,7 +39,7 @@ DEM     = spm_DEM_generate(M,U);
 % DEM
 %--------------------------------------------------------------------------
 DEM.U   = U;
-DEM     = spm_DEM(DEM);
+DEM     = spm_DEM_FP(DEM);
 d_x     = DEM.qU.x{1};
 t_x     = DEM.pU.x{1};
  
@@ -91,7 +92,7 @@ for i = 1:8
     z    = randn(1,T)/sqrt(2);
     DEM  = spm_DEM_generate(M,U + z);
     
-    DEM  = spm_DEM(DEM);
+    DEM  = spm_DEM_FP(DEM);
     t_x  = DEM.pU.x{1};
     d_x  = DEM.qU.x{1};
     e_x  = spm_ekf(DEM.M,DEM.Y);

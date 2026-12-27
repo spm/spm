@@ -746,7 +746,7 @@ return
 function f = spm_ness_F(P,M,U,OPT)
 % equations of motion for flow modelling
 % P - model parameters
-% M - gmodel structure
+% M - model structure
 % U - design or basis functions
 %__________________________________________________________________________
 if nargin > 3

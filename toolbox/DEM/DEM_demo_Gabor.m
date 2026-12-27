@@ -10,20 +10,21 @@ function DEM_demo_Gabor
 
 % Karl Friston
 % Copyright (C) 2008-2022 Wellcome Centre for Human Neuroimaging
- 
+
+rng(1)
+
 % temporal correlations
 %--------------------------------------------------------------------------
 M(1).E.s      = 1/2;
 M(1).E.linear = 0;
  
-
 % model specification - 1st level
 %--------------------------------------------------------------------------
 M(1).x  = [0;0;0];
-M(1).f  = 'spm_fx_Gabor';
-M(1).g  = 'spm_gx_Gabor';
-M(1).V  = exp(8);
-M(1).W  = exp(8);
+M(1).f  = @spm_fx_Gabor;
+M(1).g  = @spm_gx_Gabor;
+M(1).V  = exp(4);
+M(1).W  = exp(2);
  
 % model specification - 2nd level
 %--------------------------------------------------------------------------
@@ -34,8 +35,8 @@ M(2).V  = 2;
 %--------------------------------------------------------------------------
 T       = 64;
 U       = sparse(3,T);
-U(1,:)  = 4*sin(pi*[1:T]/16);
-U(3,:)  = 2*sin(pi*[1:T]/8);
+U(1,:)  = 4*sin(pi*(1:T)/16);
+U(3,:)  = 2*sin(pi*(1:T)/8);
 DEM     = spm_DEM_generate(M,U);
 
 spm_figure('GetWin','Figure 1'); clf
@@ -48,7 +49,7 @@ xlabel time
  
 % DEM
 %==========================================================================
-DEM        = spm_DEM(DEM);
+DEM        = spm_DEM_FP(DEM);
  
 % overlay true values
 %--------------------------------------------------------------------------

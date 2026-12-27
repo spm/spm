@@ -3,7 +3,8 @@ function DEM_demo_double_well
 % conditional density.  This demonstrates a shortcoming of DEM in that it
 % fails to represent the true density.
 
- 
+rng(1)
+
 % get nonlinear state-space model
 %==========================================================================
 M      = spm_DEM_M('ssm');

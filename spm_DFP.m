@@ -478,7 +478,7 @@ for iN = 1:nN
 
                     % Jacobian
                     %------------------------------------------------------
-                    dFduu = spm_cat({dIduu dIduy dIduc;
+                    dFduu = spm_cat({(Du + dIduu) dIduy dIduc;
                                      []    Dy    []   ;
                                      []    []    Dc}) ;
 

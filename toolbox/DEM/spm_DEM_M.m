@@ -55,7 +55,7 @@ switch lower(model)
         % Get design matrices for each level
         %------------------------------------------------------------------
         M(1).E.linear = 1;
-        if ~isempty(varargin);
+        if ~isempty(varargin)
             pE   = varargin;
         else
             error('Please specify design matrices');
@@ -207,6 +207,7 @@ switch lower(model)
         %------------------------------------------------------------------
         M(1).E.linear = 1;                          % linear model
         M(1).E.s      = 1/2;                        % smoothness
+        M(1).E.n      = 4;                          % order
 
         % level 1
         %------------------------------------------------------------------
@@ -238,16 +239,17 @@ switch lower(model)
         
         % temporal correlations
         %------------------------------------------------------------------
-        M(1).E.s  = 1/2;
-
+        M(1).E.s = 1/2;
+        M(1).E.n = 4;                               % order
+ 
         % model specification - 1st level
         %------------------------------------------------------------------
-        f      = '(16*x./(1 + x.^2) - x/2 + v*2)/8';
+        f      = '(16*x./(1 + x.^2) - x/2 + v*2)/16';
         g      = '(x.^2)/16';
         M(1).x = 1;
         M(1).f = inline(f,'x','v','P');
         M(1).g = inline(g,'x','v','P');
-        M(1).V = exp(2);
+        M(1).V = exp(4);
         M(1).W = exp(16);
 
         % model specification - 2nd level
