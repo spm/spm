@@ -2,13 +2,25 @@ name: Compile MEX
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - '**/*.c'
       - '**/*.h'
       - '**/*.cpp'
       - '**/*.hpp'
+      - '**/Makefile*'
+      - '.github/workflows/compile_mex.yml'
       # Vendored toolboxes (fieldtrip, bemcp, ctf, ...) ship precompiled MEX and
       # are not built by `make -C src`, so their changes must not trigger this.
+      - '!external/**'
+  pull_request:
+    paths:
+      - '**/*.c'
+      - '**/*.h'
+      - '**/*.cpp'
+      - '**/*.hpp'
+      - '**/Makefile*'
+      - '.github/workflows/compile_mex.yml'
       - '!external/**'
 
 jobs:

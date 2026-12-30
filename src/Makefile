@@ -79,7 +79,7 @@ external external-all external-clean external-distclean external-install externa
 tarball: all tbx-tarball verb.tarball
 	$(TAR) cf spm_mex.tar $(SPMMEX)
 	@@for p in $(SUBDIRS); do \
-		$(TAR) Af spm_mex.tar  ../$$p/spm_mex.tar;\
+		$(TAR) Af spm_mex.tar  ../$$p/spm_mex.tar || exit 1;\
 	done
 	$(ZIP) spm_mex.tar
 
@@ -112,7 +112,7 @@ archive: spm_vol_utils.$(MEXEXT).a
 
 tbx tbx-all tbx-clean tbx-distclean tbx-install tbx-tarball:
 	@@for p in $(SUBDIRS); do \
-		$(MAKE) -C ../$$p $(subst -,,$(subst tbx,,$@));\
+		$(MAKE) -C ../$$p $(subst -,,$(subst tbx,,$@)) || exit 1;\
 	done
 
 .PHONY: toolbox toolbox-all toolbox-clean toolbox-distclean toolbox-install toolbox-tarball
