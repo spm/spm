@@ -62,11 +62,17 @@ rng(0)
 %==========================================================================
 % Specify the number of beacons, distractors and obstacles
 %--------------------------------------------------------------------------
-n    = 3;                                      % number of radar
-o    = 4;                                      % number of obstacles
-m    = 3;                                      % number of targets
-p    = exp(0);                                 % preference variance
-task = true;                                   % task relevance
+n    = 3;                                     % number of radar
+o    = 3;                                     % number of obstacles
+m    = 3;                                     % number of targets
+p    = exp(0);                                % preference variance
+
+% And various options
+%--------------------------------------------------------------------------
+task  = false;       % task relevant restriction on EFE
+state = false;       % specify preferences in latent state space
+moves = false;       % move relative to current position
+pre   = false;       % Open loop control with preplanned search
 %__________________________________________________________________________
 
 % parameters
@@ -117,7 +123,7 @@ M(1).x  = x;                                  % hidden states
 M(1).V  = spm_vec(V);                         % error precision (signal)
 M(1).W  = exp(2);                             % error precision (dynamics)
 M(1).pE = P;                                  % parameters
-M(1).xP = exp(-4);                            % prior precision
+M(1).xP = exp(-2);                            % prior precision
 M(1).E  = E;
 
 % level 2: hidden cause
@@ -162,7 +168,7 @@ DEM   = spm_ADEM_set(DEM);                     % initialise
 
 % Pre-planned search driven by DEM.U = C
 %==========================================================================
-if false
+if pre
 
     % solve 
     % ---------------------------------------------------------------------
@@ -192,7 +198,20 @@ m_p   = spm_zeros(DEM.M(1).v);      m_p(end) = 1;
 c_p   = spm_zeros(DEM.M(1).v) + 16; c_p(end) = p;
 EFE.m = m_p;                                   % preference expectation
 EFE.C = diag(exp(c_p));                        % preference covariance
-EFE.v = @spm_efe;                              % control (sigma) paths
+
+% and over states
+%--------------------------------------------------------------------------
+if state
+    nx    = spm_length(DEM.M(1).x);
+    rho   = 1 - 1/6;
+    c_p   = eye(nx,nx);
+    c_p(1,end -1) = rho;
+    c_p(2,end   ) = rho;
+    c_p(end -1,1) = rho;
+    c_p(end, 2  ) = rho;
+    EFE.mx = zeros(nx,1);                      % preference expectation
+    EFE.Cx = p*c_p;                            % preference covariance
+end
 
 % Initialise flags for evaluating EFE
 %--------------------------------------------------------------------------
@@ -201,6 +220,14 @@ EFE.eval = true;                               % evaluate EFE
 EFE.plan = true;                               % evaluate paths
 EFE.task = task;                               % task relevant EFE
 EFE.gfun = @spm_efe_plot;                      % graphics function
+
+% control (sigma) paths
+%--------------------------------------------------------------------------
+if moves
+    EFE.v = @spm_salience;                     % salince maps (paths)
+else
+    EFE.v = @spm_efe;                          % belief-based (function)
+end
 
 % illustrate flows
 %--------------------------------------------------------------------------
@@ -217,9 +244,8 @@ end
 xlabel('latitude (km)'), ylabel('longitude (km)'),
 title('Flows','FontSize',14)
 
-
 % solve
-%--------------------------------------------------------------------------
+%==========================================================================
 DEM = spm_ADEM_FP(DEM,EFE);
 
 % show results
@@ -233,20 +259,6 @@ subplot(2,2,2), title({'State estimation', 'hidden states'},'FontSize',16)
 %--------------------------------------------------------------------------
 spm_figure('GetWin','Figure 1'); clf
 spm_graphics_intercept(DEM)
-
-return
-
-
-% Salience (EFE) maps
-%==========================================================================
-
-% terminates at first EFE graphics
-%----------------------------------------------------------------------
-spm_figure('GetWin','Salience'); clf
-DEM.M(1).xP = exp(-4);                     % prior precision  (=/+ 4)
-EFE.C(end)  = exp(+2);                     % prior covariance (+/- 2)
-EFE.v       = @spm_salience;               % specify paths
-spm_ADEM_FP(DEM,EFE);
 
 return
 
@@ -414,7 +426,7 @@ for t = 1:T
     axis([-1 1 -1 1]*R), axis square
     xlabel('latitude (km)','FontSize',14)
     ylabel('longitude (km)','FontSize',14),
-    title('Interception','FontSize',16)
+    title('Search path','FontSize',16)
 
     % plot radar
     %----------------------------------------------------------------------
@@ -490,7 +502,9 @@ spm_figure('GetWin','EFE'); clf
 
 CF     = cumsum(EF);
 EF     = -log(spm_softmax(-EF'))';
+EF     = min(EF,64);
 CF     = -log(spm_softmax(-CF'))';
+CF     = min(CF,64);
 
 [~,i]  = min(CF,[],'all');
 [N,~]  = ind2sub(size(CF),i);
@@ -508,14 +522,8 @@ xlabel('Time','FontSize',14)
 ylabel('EFE (Nats)','FontSize',14)
 title('Path integrals','FontSize',16)
 
-% normalise path integral for image format
+% paths
 %--------------------------------------------------------------------------
-if size(EX,3) > 16, N = size(EX,2); end
-CF = CF(N,:);
-CF = CF/std(CF);
-CF = spm_softmax(-CF(:));
-CF = CF/max(CF);
-
 subplot(2,2,2), hold off
 for j = 1:size(EX,3)
     plot(EX(2,:,j),EX(1,:,j)), hold on
@@ -525,21 +533,27 @@ xlabel('latitude (km)','FontSize',14)
 ylabel('longitude (km)','FontSize',14),
 title('Paths','FontSize',16)
 
-subplot(2,2,4), hold off
-for j = 1:size(EX,3)
-    plot(EX(2,N,j),EX(1,N,j),'.',...
-        'MarkerSize',32,...
-        'Color',[1,1,1]*(1 - CF(j))), hold on
-end
-axis([-1 1 -1 1]*16), axis square, axis ij
-xlabel('latitude (km)','FontSize',14)
-ylabel('longitude (km)','FontSize',14)
-title('EFE Salience map','FontSize',16)
-drawnow
-
-% pause for finessing graphics
+% normalise path integral for image format
 %--------------------------------------------------------------------------
-if size(EX,3) > 16, keyboard; end
+N     = size(EX,2);
+PF    = EF;
+PF    = PF/std(PF(:));
+PF(:) = spm_softmax(-PF(:));
+PF    = PF/max(PF(:));
+subplot(2,2,4)
+hold off
+for i = 1:N
+    for j = 1:size(EX,3)
+        plot(EX(2,i,j),EX(1,i,j),'.',...
+            'MarkerSize',16,...
+            'Color',[1,1,1]*(1 - PF(i,j))), hold on
+    end
+    axis([-1 1 -1 1]*16), axis square, axis ij
+    xlabel('latitude (km)','FontSize',14)
+    ylabel('longitude (km)','FontSize',14)
+    title('EFE Salience map','FontSize',16)
+    drawnow
+end
 
 return
 
@@ -597,12 +611,15 @@ function v = spm_salience(qu)
 % online specification of control (sigma) paths - lots of endpoints
 %__________________________________________________________________________
 N     = 64;                                   % path length
+n     = 16;                                    % number of sigma paths
 x     = qu.x{1}(1:2);                         % current location
 w     = exp(-(0:(N - 1)).^2/(2*(2^2)));
-
-pv    = linspace(-8,8,8 + 1);
-P     = spm_combinations({pv,pv})';
-for i = 1:size(P,2)
+for i = 1:n
+     theta  = 2*pi*i/n;
+     P(1,i) = N*sin(theta);
+     P(2,i) = N*cos(theta);
+end
+for i = 1:n
     for t = 1:N
         v{i}(:,t) = x*w(t) + P(:,i)*(1 - w(t));
     end

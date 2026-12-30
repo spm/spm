@@ -600,16 +600,18 @@ for iE = 1:nE
 
         % gradients
         %------------------------------------------------------------------
+        K     = 1;
         dVdu  = -dE.du'*iS*E - Pu*[Ex; Ev] - dWdu/2;
-        dFdu  = spm_vec({dVdu; dVdc}) + Dq*spm_vec(u);
+        dVdu  = spm_vec({K*dVdu; K*dVdc});
+        dFdu  = dVdu + Dq*spm_vec(u);
  
         % Jacobian
         %------------------------------------------------------------------
         dVduu = -dE.du'*iS*dE.du - Pu - dWduu/2;
         dVduc = -dE.du'*iS*dE.dc;
         dFduu = spm_cat(...
-                {Du+dVduu dVduc;
-                 []       Dc });
+                {Du + K*dVduu K*dVduc;
+                 []             Dc });
  
         % update
         %------------------------------------------------------------------
@@ -770,19 +772,33 @@ for iE = 1:nE
         Px    = spm_inv(Cx);                     % predictive prior
         Pu    = spm_cat(spm_diag({Px Pv}));      % precision
 
-        % expected free energy (EFE) e(t)
+        % expected free energy (EFE): e(t) and efe
         %------------------------------------------------------------------
         if EFE.eval
 
-            % Get states {qu.v{1},qu.x{1}}
+            % Get states {qu.v{1}, qu.x{1}}
             %--------------------------------------------------------------
             i     = 1:ny;
             j     = 1:nx;
-            m_q   = D.g(i);
-            c_q   = D.dgdx(i,:)*Cx(j,j)*D.dgdx(i,:)' + S(i,i);
-            m_p   = spm_vec(EFE.m);
-            c_p   = EFE.C;
-            p_q   = S(i,i);
+            c_s   = S(i,i);
+            if isfield(EFE,'Cx')
+
+                % preferences in state-space
+                %----------------------------------------------------------
+                m_q = D.f(j);
+                c_q = Cx(j,j);
+                m_p = spm_vec(EFE.mx);
+                c_p = EFE.Cx;
+            else
+                
+                % preferences in sensor-space
+                %----------------------------------------------------------
+                m_q = D.g(i);
+                c_q = D.dgdx(i,:)*Cx(j,j)*D.dgdx(i,:)' + S(i,i);
+                m_p = spm_vec(EFE.m);
+                c_p = EFE.C;
+            end
+
 
             % task relevance
             %--------------------------------------------------------------
@@ -792,12 +808,15 @@ for iE = 1:nE
                 m_p = R'*m_p;
                 c_q = R'*c_q*R;
                 c_p = R'*c_p*R;
-                p_q = R'*p_q*R;
+
+                if ~isfield(EFE,'Cx')
+                    c_s = R'*c_s*R;
+                end
             end
 
             % risk and ambiguity
             %--------------------------------------------------------------
-            ambiguity = spm_logdet(p_q)/2;
+            ambiguity = spm_logdet(c_s)/2;
             entropy   = spm_logdet(c_q)/2;
             risk      = spm_kl_normal(m_q,c_q,m_p,c_p);
             e(iY)     = risk + ambiguity;
