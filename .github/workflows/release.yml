@@ -76,7 +76,7 @@ jobs:
 
       - name: Set up MATLAB
         id: setup_matlab
-        uses: matlab-actions/setup-matlab@f9e43010f1ae678f7cfa0542fe2a4f60f7d1ad8d # v3.1.0
+        uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c # v3.2.1
         with:
           release: ${{ matrix.matlab_release || matrix.version }}
           products: |
@@ -84,7 +84,7 @@ jobs:
             Signal_Processing_Toolbox
 
       - name: Extract MATLAB version to file
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5 # v3.3.0
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: |
             fileID = fopen('matlab_release.txt', 'w')
@@ -145,7 +145,7 @@ jobs:
       # and mcc can bundle the shims into the standalone. Remove them again
       # before either runs.
       - name: Build MATLAB standalone
-        uses: matlab-actions/run-command@bfa857648f4895aa98a446fe41c85e0788421ed5 # v3.3.0
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde # v3.4.1
         with:
           command: |
             addpath(genpath('.'));
